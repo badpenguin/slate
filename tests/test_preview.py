@@ -322,9 +322,20 @@ class FilePreviewTest(unittest.TestCase):
         self.assertEqual(document.count('class="task-list-item"'), 2)
         self.assertIn('<ul class="task-list">', document)
         self.assertIn('checked="" disabled=""', document)
-        self.assertIn("body>ul,body>ol{padding-left:1.4em}", document)
-        self.assertIn("li{margin-bottom:.5rem}", document)
-        self.assertIn("padding-left:1.45em", document)
+        self.assertIn("padding-left: 1.4em", document)
+        self.assertIn("margin-bottom: 0.5rem", document)
+        self.assertIn("padding-left: 1.45em", document)
+        from slate.markdown_style import MARKDOWN_CSS
+        from slate.editor_render import DocumentRenderer
+
+        self.assertIn("<style>" + MARKDOWN_CSS + "</style>", document)
+        renderer = DocumentRenderer.__new__(DocumentRenderer)
+        renderer.relative_path = "README.md"
+        renderer.resource_paths = set()
+        renderer.view = MagicMock()
+        renderer.render("# Title\n\n```python\nprint('hello')\n```\n")
+        editor_document = renderer.view.load_html.call_args.args[0]
+        self.assertIn("<style>" + MARKDOWN_CSS + "</style>", editor_document)
         self.assertIn("[Image omitted]", document)
         self.assertNotIn("example.invalid", document)
         self.assertEqual(
@@ -370,7 +381,9 @@ class FilePreviewTest(unittest.TestCase):
         self.assertIn(local_image.as_uri(), document)
         self.assertNotIn(outside_image.as_uri(), document)
         self.assertEqual(document.count("[Image omitted]"), 1)
-        self.assertIn("img{display:block;max-width:100%;height:auto}", document)
+        self.assertIn("display: block;", document)
+        self.assertIn("max-width: 100%;", document)
+        self.assertIn("height: auto;", document)
         self.assertEqual(base_uri, project_root.as_uri() + "/")
 
     def test_markdown_policy_allows_only_generated_file_document(self) -> None:
