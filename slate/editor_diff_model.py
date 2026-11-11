@@ -16,16 +16,21 @@ class DiffRow:
     gap_end: int | None = None
 
 
-def project_diff(before: str, current: str) -> list[DiffRow]:
+def project_diff(before: str, current: str, *, ignore_whitespace: bool = False) -> list[DiffRow]:
     """Build a unified projection without adding diff markers to source text."""
 
     # 2026-10-30: separate presentation from canonical text so deleted rows
     # cannot leak into saves or create a second editable document.
     old = before.splitlines(keepends=True)
     new = current.splitlines(keepends=True)
+    # 2026-11-11: come Ignore whitespaces di PhpStorm, confrontare il contenuto
+    # non whitespace di ciascuna riga, senza ignorare righe aggiunte o spezzate.
+    # Le chiavi normalizzate non devono mai sostituire il testo delle proiezioni.
+    old_keys = ["".join(line.split()) for line in old] if ignore_whitespace else old
+    new_keys = ["".join(line.split()) for line in new] if ignore_whitespace else new
     rows = []
     for operation, start_old, end_old, start_new, end_new in SequenceMatcher(
-        None, old, new, autojunk=True
+        None, old_keys, new_keys, autojunk=True
     ).get_opcodes():
         if operation == "equal":
             for offset in range(end_new - start_new):
