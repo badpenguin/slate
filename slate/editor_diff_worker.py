@@ -19,13 +19,16 @@ def main() -> None:
     request = json.loads(payload)
     before = request["before"]
     current = request["current"]
+    ignore_whitespace = request.get("ignore_whitespace", True)
+    if not isinstance(ignore_whitespace, bool):
+        raise ValueError("Whitespace policy must be boolean")
     if not isinstance(before, str) or not isinstance(current, str):
         raise ValueError("Diff inputs must be text")
     if max(len(before.encode("utf-8")), len(current.encode("utf-8"))) > maximum:
         raise ValueError("Diff input exceeds the editor size limit")
     if before.count("\n") + current.count("\n") > 50000:
         raise ValueError("Diff too large to display safely; use Code")
-    json.dump([asdict(row) for row in project_diff(before, current)], sys.stdout)
+    json.dump([asdict(row) for row in project_diff(before, current, ignore_whitespace=ignore_whitespace)], sys.stdout)
 
 
 if __name__ == "__main__":
