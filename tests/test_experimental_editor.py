@@ -66,6 +66,105 @@ class ExperimentalEditorTest(unittest.TestCase):
         self.parent.destroy()
         self.temporary.cleanup()
 
+    def test_whitespace_toggle_drives_real_worker_and_preserves_source_history_and_save(self) -> None:
+        """The icon defaults on, affects all diff modes and never discards whitespace-only edits."""
+
+        before, current = "    width = 12;\n", "\twidth=12;  \n"
+        self.editor.buffer.begin_not_undoable_action()
+        self.editor.buffer.set_text(current)
+        self.editor.buffer.end_not_undoable_action()
+        self.editor.buffer.set_modified(False)
+        self.presentation.base = before
+        self.presentation.old_buffer.set_text(before)
+        self.presentation.rows = project_diff(before, current, ignore_whitespace=True)
+        self.presentation.rows_serial = self.presentation.serial
+        self.presentation.rows_base_serial = self.presentation.base_serial
+
+        def wait_for_worker() -> None:
+            """Wait boundedly for the actual worker and its pending refresh."""
+
+            deadline = time.monotonic() + 5
+            context = GLib.MainContext.default()
+            while time.monotonic() < deadline:
+                while context.pending():
+                    context.iteration(False)
+                if (self.presentation.command is None and self.presentation.debounce is None
+                        and self.presentation.rows_serial == self.presentation.serial):
+                    return
+                time.sleep(0.005)
+            self.fail("The real whitespace diff worker did not finish")
+
+        button = self.presentation.whitespace_button
+        self.assertTrue(button.get_active())
+        self.assertIsNotNone(button.get_image())
+        with patch.object(self.editor, "get_mapped", return_value=True):
+            for mode in ("compact", "unified", "side"):
+                self.presentation.set_mode(mode)
+                wait_for_worker()
+                self.assertTrue(button.get_sensitive())
+                self.assertEqual(self.presentation.hunks, [])
+                button.set_active(False)
+                wait_for_worker()
+                self.assertTrue(self.presentation.hunks)
+                self.assertEqual(self.presentation.text(), current)
+                self.assertFalse(self.editor.buffer.get_modified())
+                self.assertFalse(self.editor.buffer.can_undo())
+                button.set_active(True)
+                wait_for_worker()
+                self.assertEqual(self.presentation.hunks, [])
+            self.presentation.set_mode("code")
+            self.assertFalse(button.get_sensitive())
+            self.editor.view.emit("insert-at-cursor", " ")
+            changed = self.presentation.text()
+            self.assertTrue(self.editor.dirty)
+            self.assertTrue(self.editor.buffer.can_undo())
+            self.presentation.set_mode("side")
+            wait_for_worker()
+            self.assertEqual(self.presentation.hunks, [])
+            saved_results = []
+
+            def saved(success: bool) -> None:
+                """Record completion of the real Gio save."""
+
+                saved_results.append(success)
+
+            self.editor.save(saved)
+            deadline = time.monotonic() + 5
+            context = GLib.MainContext.default()
+            while not saved_results and time.monotonic() < deadline:
+                while context.pending():
+                    context.iteration(False)
+                time.sleep(0.005)
+            self.assertEqual(saved_results, [True])
+            self.assertEqual((Path(self.temporary.name) / "style.css").read_text(), changed)
+            self.editor.undo()
+            self.assertEqual(self.presentation.text(), current)
+
+    def test_whitespace_policy_rejects_late_worker_result(self) -> None:
+        """A toggled policy cannot accept a result produced using its previous value."""
+
+        self.presentation.base = " width = 12;\n"
+        self.editor.buffer.set_text("width=12;\n")
+        with patch.object(self.editor, "get_mapped", return_value=True), patch("slate.experimental_editor.run_async") as run:
+            self.presentation._refresh()
+            previous_callback = run.call_args.args[1]
+            self.assertTrue(json.loads(run.call_args.kwargs["input_bytes"])["ignore_whitespace"])
+            self.presentation.whitespace_button.set_active(False)
+            if self.presentation.debounce is not None:
+                GLib.source_remove(self.presentation.debounce)
+                self.presentation.debounce = None
+            self.presentation._refresh()
+            current_callback = run.call_args.args[1]
+            self.assertFalse(json.loads(run.call_args.kwargs["input_bytes"])["ignore_whitespace"])
+            old_rows = self.presentation.rows
+            previous_callback(CommandResult((), 0, json.dumps([asdict(row) for row in project_diff(
+                self.presentation.base, self.presentation.text(), ignore_whitespace=True)]), ""))
+            self.assertIs(self.presentation.rows, old_rows)
+            current_callback(CommandResult((), 0, json.dumps([asdict(row) for row in project_diff(
+                self.presentation.base, self.presentation.text())]), ""))
+            self.assertTrue(self.presentation.hunks)
+            self.assertEqual(self.presentation.rows_serial, self.presentation.serial)
+
     def test_selection_capture_maps_each_endpoint_once_and_preserves_historical_fallback(self) -> None:
         """Capture live and historical selection anchors without redundant span scans."""
 
