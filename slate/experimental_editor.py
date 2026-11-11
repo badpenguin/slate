@@ -45,6 +45,7 @@ class ExperimentalEditor(Gtk.Box):
         self.editor = editor
         self.enabled = False
         self.closed = False
+        self.ignore_whitespace = True
         # 2026-10-30: la modalità iniziale è già il diff richiesto di default.
         # Non selezionare Editor mentre si attende la lettura asincrona della base.
         self.mode = "code" if self._is_minified() else "compact"
@@ -104,6 +105,11 @@ class ExperimentalEditor(Gtk.Box):
             self.mode_buttons[identifier] = button
             modes.pack_start(button, False, False, 0)
         self.controls.pack_start(modes, False, False, 0)
+        self.whitespace_button = Gtk.ToggleButton()
+        self.whitespace_button.set_image(Gtk.Image.new_from_icon_name("format-indent-less-symbolic", Gtk.IconSize.BUTTON))
+        self.whitespace_button.set_active(self.ignore_whitespace)
+        self.whitespace_button.connect("toggled", self._whitespace_toggled)
+        self.controls.pack_start(self.whitespace_button, False, False, 0)
         self._sync_mode_buttons()
         for icon, tooltip, callback in (("go-up", "Previous change", self._previous),
                                          ("go-down", "Next change", self._next)):
@@ -345,8 +351,30 @@ class ExperimentalEditor(Gtk.Box):
                     available = available and self.base is not None and self._projection_error(identifier) is None
                 button.set_sensitive(available)
                 button.set_active(identifier == self.mode)
+            self.whitespace_button.set_sensitive(self.mode in {"compact", "unified", "side"}
+                                                 and self.base is not None and not self._is_minified())
+            label = "Ignore whitespace: on" if self.ignore_whitespace else "Ignore whitespace: off"
+            self.whitespace_button.set_tooltip_text(label)
+            self.whitespace_button.get_accessible().set_name(label)
         finally:
             self.syncing_mode_buttons = False
+
+    def _whitespace_toggled(self, button) -> None:
+        """Recompute all diff presentations with the selected policy without changing source or history."""
+
+        active = button.get_active()
+        if active == self.ignore_whitespace or self.closed:
+            return
+        self.ignore_whitespace = active
+        # 2026-11-11: la politica fa parte della versione del risultato worker.
+        # Invalidare anche i callback tardivi evita che il vecchio confronto
+        # ripristini differenze obsolete dopo un cambio rapido del pulsante.
+        self._cancel_diff()
+        self.serial += 1
+        self._sync_mode_buttons()
+        if self.debounce is not None:
+            GLib.source_remove(self.debounce)
+        self.debounce = GLib.idle_add(self._refresh)
 
     def _mode_clicked(self, _button, identifier: str) -> None:
         """Activate a mode while preventing deselection of the current toggle."""
@@ -516,7 +544,8 @@ class ExperimentalEditor(Gtk.Box):
         job_serial = self.job_serial
         serial = self.serial
         base_serial = self.base_serial
-        payload = json.dumps({"before": self.base, "current": text}).encode("utf-8")
+        payload = json.dumps({"before": self.base, "current": text,
+                              "ignore_whitespace": self.ignore_whitespace}).encode("utf-8")
 
         def computed(result) -> None:
             """Apply a version-matched worker result, never an obsolete projection."""
