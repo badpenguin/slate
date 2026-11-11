@@ -3368,6 +3368,18 @@ class SlateWindow(Gtk.ApplicationWindow):
             # 2026-09-02: l'overlay opaco possiede i propri tasti; nessuna
             # scorciatoia deve raggiungere le viste ancora montate sotto di lui.
             return False
+        project_tree = getattr(self, "project_tree", None)
+        if (Gdk.keyval_to_lower(event.keyval) == Gdk.KEY_w
+                and modifiers == Gdk.ModifierType.CONTROL_MASK
+                and focused is not None and project_tree is not None
+                and SlateWindow._is_widget_below(focused, project_tree)):
+            # 2026-11-11: dalla prima colonna Ctrl+W riguarda la riga browser
+            # selezionata, anche se il contenuto centrale è coperto dall'editor.
+            # Le altre shortcut restano al proprietario del focus corrente.
+            identity = SlateWindow._selected_sidebar_identity(self)
+            if identity is not None and identity[0] == "browser":
+                self.browser_manager.close_page((identity[1], identity[2]))
+                return True
         if event.keyval == Gdk.KEY_F2 and modifiers == Gdk.ModifierType(0):
             # F2 riguarda la scheda terminale selezionata: gli handler delle
             # viste contestuali non devono intercettarlo prima della rinomina.
