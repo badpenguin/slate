@@ -8,6 +8,7 @@ from urllib.parse import quote, unquote, urldefrag, urlsplit
 from gi.repository import Gio, GLib
 
 from .resource_path import ResourcePath
+from .markdown_style import MARKDOWN_CSS
 from .browser import WebKit2
 from .preview import github_flavored_markdown_to_html
 
@@ -43,9 +44,7 @@ class DocumentRenderer:
             if github_flavored_markdown_to_html is None:
                 raise RuntimeError("Markdown rendering requires python3-cmarkgfm")
             text = github_flavored_markdown_to_html(text)
-            text = '<style>body{font:16px/1.55 sans-serif;max-width:980px;margin:auto;padding:24px}' \
-                   'pre{overflow:auto}img{max-width:100%}table{border-collapse:collapse}' \
-                   'td,th{border:1px solid #aaa;padding:6px}</style>' + text
+            text = '<style>' + MARKDOWN_CSS + '</style>' + text
         policy = ("default-src 'none'; img-src slate-editor: data:; "
                   "style-src 'unsafe-inline' slate-editor:; font-src slate-editor: data:; "
                   "script-src 'none'; connect-src 'none'; frame-src 'none'; "
