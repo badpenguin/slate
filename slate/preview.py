@@ -24,6 +24,7 @@ from .browser import WebKit2
 from .search import source_symbol_at_cursor
 from .scm.base import FileStatus, SCM
 from .text_search import TextSearchBar
+from .markdown_style import MARKDOWN_CSS
 
 
 CMARK_DEPENDENCY_ERROR: str | None = None
@@ -462,23 +463,10 @@ class FilePreview(Gtk.Box):
             "<!doctype html><html><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width\">"
             "<style>"
-            "body{max-width:980px;margin:0 auto;padding:28px 36px;"
-            "font:16px/1.55 sans-serif;color:#202124;background:#fff}"
-            "h1,h2{border-bottom:1px solid #d8dee4;padding-bottom:.3em}"
-            "pre,code{font-family:monospace;background:#f3f4f6}"
-            "code{padding:.15em .3em;border-radius:3px}"
-            "pre{padding:14px;overflow:auto;border-radius:5px}"
-            "pre code{padding:0;background:transparent}"
-            "body>ul,body>ol{padding-left:1.4em}li{margin-bottom:.5rem}"
-            "table{border-collapse:collapse}th,td{border:1px solid #d0d7de;"
-            "padding:6px 12px}blockquote{margin-left:0;padding-left:16px;"
-            "border-left:4px solid #d0d7de;color:#57606a}"
-            ".task-list{padding-left:0}.task-list-item{list-style:none;position:relative;"
-            "padding-left:1.45em}.task-list-item input{position:absolute;left:0;top:.4em;"
-            "margin:0;accent-color:#1f883d}"
-            "img{display:block;max-width:100%;height:auto}"
-            "a{color:#0969da}.blocked-image{color:#6e7781;font-style:italic}"
-            "</style><title>"
+            # 2026-11-11: condividere il CSS con l'editor mantenendo le
+            # rispettive politiche di accesso alle risorse locali.
+            + MARKDOWN_CSS
+            + "</style><title>"
             + html.escape(path)
             + "</title></head><body>"
             + rendered
