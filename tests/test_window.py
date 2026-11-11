@@ -593,6 +593,44 @@ class WindowActionTest(unittest.TestCase):
             1,
         )
 
+    def test_sidebar_ctrl_w_closes_selected_browser_without_dispatching_to_covered_views(self) -> None:
+        """Close the explicitly selected browser from column one while preserving other focus owners."""
+
+        store = Gtk.TreeStore(str, str, str, str, bool, str, bool)
+        parent = store.append(None, ["repo", "project", "repo", "", False, "repo", False])
+        browser = store.append(parent, ["Docs", "browser", "repo", "browser-1", False, "Docs", False])
+        tree = Gtk.TreeView(model=store)
+        tree.expand_row(store.get_path(parent), False)
+        tree.get_selection().select_iter(browser)
+        owner = SimpleNamespace(
+            project_tree=tree, get_focus=MagicMock(return_value=tree),
+            panel=SimpleNamespace(message=Gtk.TextView()), project_search=MagicMock(),
+            preview=MagicMock(), browser_manager=MagicMock(), editor_workspace=Gtk.Box(),
+            COL_KIND=SlateWindow.COL_KIND, COL_PROJECT=SlateWindow.COL_PROJECT, COL_ITEM=SlateWindow.COL_ITEM,
+        )
+        owner.project_search.get_visible.return_value = False
+        owner.editor_workspace.handle_key = MagicMock(return_value=False)
+        event = SimpleNamespace(keyval=Gdk.KEY_w, state=Gdk.ModifierType.CONTROL_MASK)
+        for covered in (False, True):
+            with self.subTest(preview=covered):
+                owner.preview.get_visible.return_value = covered
+                self.assertTrue(SlateWindow._on_key_press(owner, None, event))
+        self.assertEqual(owner.browser_manager.close_page.call_args_list,
+                         [call(("repo", "browser-1")), call(("repo", "browser-1"))])
+        owner.preview.handle_key.assert_not_called()
+        owner.browser_manager.handle_key.assert_not_called()
+        owner.editor_workspace.handle_key.assert_not_called()
+        owner.preview.get_visible.return_value = False
+        owner.browser_manager.close_page.reset_mock()
+        for kind in ("terminal", "editor", "project"):
+            store.set_value(browser, SlateWindow.COL_KIND, kind)
+            self.assertFalse(SlateWindow._on_key_press(owner, None, event))
+        store.set_value(browser, SlateWindow.COL_KIND, "browser")
+        for focus in (Gtk.TreeView(), owner.panel.message, Gtk.Entry()):
+            owner.get_focus.return_value = focus
+            self.assertFalse(SlateWindow._on_key_press(owner, None, event))
+        owner.browser_manager.close_page.assert_not_called()
+
     def test_ctrl_shift_f_precedes_contextual_editor_shortcuts(self) -> None:
         """Global project search consumes its accelerator before child managers."""
 
