@@ -776,3 +776,79 @@ class RepositoryMergeBranchDialog(_BranchChoiceDialog):
             )
         else:
             self._finish_error("Meld did not complete conflict resolution", result)
+
+
+class RepositoryMergeHeadsDialog(RepositoryMergeBranchDialog):
+    """Merge an explicitly selected head of the current Mercurial branch."""
+
+    def __init__(
+        self, parent: Gtk.Window, scm: SCM, watcher: RepoWatcher,
+        on_closed: Callable[[], None],
+    ) -> None:
+        """Reuse merge safety and conflict handling with a revision selector."""
+
+        super().__init__(parent, scm, watcher, on_closed)
+        self.set_title("Merge heads")
+        self.current_node = ""
+
+    def _load_current_branch(self) -> None:
+        """Read the immutable working parent after the standard preflight."""
+
+        if not isinstance(self.scm, MercurialSCM):
+            self._finish("Unsupported operation", "Merge heads is available for Mercurial only.")
+            return
+        self._run_command(self.scm.update_current_node_argv(), self._on_head_parent,
+                          "Reading current revision…")
+
+    def _on_head_parent(self, result: CommandResult) -> None:
+        """Keep the current parent and inspect heads of its named branch."""
+
+        if not self._prepare_result():
+            return
+        if not result.ok:
+            self._finish_error("Failed to read current revision", result)
+            return
+        self.current_node = result.stdout.strip()
+        self._run_command(self.scm.update_heads_argv(), self._on_head_choices,
+                          "Reading branch heads…")
+
+    def _on_head_choices(self, result: CommandResult) -> None:
+        """Offer other immutable heads only when the working parent is a head."""
+
+        if not self._prepare_result():
+            return
+        if not result.ok:
+            self._finish_error("Failed to read branch heads", result)
+            return
+        try:
+            heads = self.scm.parse_update_heads(result.stdout)
+        except (KeyError, TypeError, ValueError) as error:
+            self._finish("Invalid Mercurial head list", str(error))
+            return
+        # 2026-11-12: non scegliere arbitrariamente una head di partenza quando
+        # la working copy è su una revisione storica; il target resta esplicito.
+        if self.current_node not in heads:
+            self._finish("Update required", "Switch to a head of the current branch before merging heads.")
+            return
+        choices = [node for node in heads if node != self.current_node]
+        if not choices:
+            self._finish("No heads to merge", "The current branch has only one head.")
+            return
+        self.targets = {node: BranchTarget(node, node) for node in choices}
+        for node in choices:
+            self.branch_combo.append(node, node[:12])
+        self.branch_combo.set_active(0)
+        self.branch_combo.set_sensitive(True)
+        self.ready_to_submit = True
+        self.spinner.stop()
+        self._set_progress("Choose a head to merge", "The merge will not create a commit automatically.")
+        self._on_branch_changed(self.branch_combo)
+
+    def _submit(self) -> None:
+        """Merge exactly the selected head without creating a commit."""
+
+        node = self.branch_combo.get_active_id()
+        if not self.ready_to_submit or node not in self.targets:
+            return
+        self.ready_to_submit = False
+        self._run_command(self.scm.merge_branch_argv(node), self._on_merge_completed, "Merging heads…")
