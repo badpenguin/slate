@@ -28,10 +28,32 @@ def project_diff(before: str, current: str, *, ignore_whitespace: bool = False) 
     # Le chiavi normalizzate non devono mai sostituire il testo delle proiezioni.
     old_keys = ["".join(line.split()) for line in old] if ignore_whitespace else old
     new_keys = ["".join(line.split()) for line in new] if ignore_whitespace else new
-    rows = []
+    # 2026-11-13: autojunk scarta righe frequenti (blank, liste e delimitatori
+    # Markdown) oltre 200 righe, trasformando edit locali in sostituzioni estese.
+    # Conservare questi punti di allineamento e sottrarre prima prefisso/suffisso
+    # comuni evita anche lavoro quadratico sui lunghi tratti ripetitivi invariati.
+    prefix = 0
+    common = min(len(old_keys), len(new_keys))
+    while prefix < common and old_keys[prefix] == new_keys[prefix]:
+        prefix += 1
+    suffix = 0
+    while (suffix < common - prefix
+           and old_keys[len(old_keys) - suffix - 1] == new_keys[len(new_keys) - suffix - 1]):
+        suffix += 1
+    old_end = len(old_keys) - suffix
+    new_end = len(new_keys) - suffix
+    operations = []
+    if prefix:
+        operations.append(("equal", 0, prefix, 0, prefix))
     for operation, start_old, end_old, start_new, end_new in SequenceMatcher(
-        None, old_keys, new_keys, autojunk=True
+        None, old_keys[prefix:old_end], new_keys[prefix:new_end], autojunk=False
     ).get_opcodes():
+        operations.append((operation, start_old + prefix, end_old + prefix,
+                           start_new + prefix, end_new + prefix))
+    if suffix:
+        operations.append(("equal", old_end, len(old_keys), new_end, len(new_keys)))
+    rows = []
+    for operation, start_old, end_old, start_new, end_new in operations:
         if operation == "equal":
             for offset in range(end_new - start_new):
                 rows.append(DiffRow(new[start_new + offset], "equal",
