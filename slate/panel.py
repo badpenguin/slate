@@ -1459,6 +1459,8 @@ class SCMPanel(Gtk.Box):
         new_branch_item = self._menu_item("New branch…", "list-add", None)
         switch_branch_item = self._menu_item("Switch branch…", "go-jump", None)
         merge_branch_item = self._menu_item("Merge branch…", "insert-link", None)
+        merge_heads_item = self._menu_item("Merge heads…", "insert-link", None)
+        merge_heads_item.set_sensitive(self.context_repository.scm_type == "hg")
         tag_item = self._menu_item("Assign tag…", "bookmark-new", None)
         # 2026-08-21: D indica Diff e resta distinto da M, ora assegnato
         # uniformemente all'editor esterno configurato in tutte le viste file.
@@ -1472,6 +1474,7 @@ class SCMPanel(Gtk.Box):
         new_branch_item.connect("activate", self._on_context_new_branch, context)
         switch_branch_item.connect("activate", self._on_context_switch_branch, context)
         merge_branch_item.connect("activate", self._on_context_merge_branch, context)
+        merge_heads_item.connect("activate", self._on_context_merge_heads, context)
         tag_item.connect("activate", self._on_context_tag, context)
         meld_item.connect("activate", self._on_context_meld, context)
         exclude_item.connect("activate", self._on_context_exclude, context)
@@ -1482,17 +1485,21 @@ class SCMPanel(Gtk.Box):
             )
             external_item.connect("activate", self._on_context_external, context)
             menu.append(external_item)
-        menu.append(verify_item)
         # 2026-08-18: repository mutations follow harmless inspection tools
         # and remain visually separated from repository-list administration.
+        # 2026-11-12: separare apertura, sincronizzazione, pubblicazione e
+        # amministrazione secondo il raggruppamento richiesto nel menu.
         menu.append(Gtk.SeparatorMenuItem())
+        menu.append(verify_item)
         menu.append(update_item)
+        menu.append(merge_heads_item)
+        menu.append(merge_branch_item)
+        menu.append(Gtk.SeparatorMenuItem())
         menu.append(publish_item)
+        menu.append(Gtk.SeparatorMenuItem())
         menu.append(new_branch_item)
         menu.append(switch_branch_item)
-        menu.append(merge_branch_item)
         menu.append(tag_item)
-        menu.append(Gtk.SeparatorMenuItem())
         menu.append(exclude_item)
         self.active_context_menu = menu
         menu.show_all()
@@ -1984,6 +1991,14 @@ class SCMPanel(Gtk.Box):
         if not self._context_is_current(context):
             return
         self._schedule_repository_action("switch_branch")
+
+    def _on_context_merge_heads(self, _item: Gtk.MenuItem, context=None) -> None:
+        """Schedule an explicit same-branch head merge for Mercurial."""
+
+        if not self._context_is_current(context):
+            return
+        if self.context_repository is not None and self.context_repository.scm_type == "hg":
+            self._schedule_repository_action("merge_heads")
 
     def _on_context_merge_branch(self, _item: Gtk.MenuItem, context=None) -> None:
         """Schedule the local Merge branch modal for the contextual repository."""
