@@ -2,7 +2,7 @@
 
 import unittest
 
-from slate.editor_diff_model import project_diff
+from slate.editor_diff_model import compact_rows, project_diff
 
 
 class EditorDiffModelTest(unittest.TestCase):
@@ -30,6 +30,35 @@ class EditorDiffModelTest(unittest.TestCase):
                 self.assertTrue(any(row.kind != "equal" for row in rows))
                 self.assertEqual("".join(row.text for row in rows if row.new_line is not None), current)
 
+
+    def test_repetitive_markdown_keeps_one_checkbox_change_local(self) -> None:
+        """Repeated Markdown lines must not turn one edit into a whole-file diff."""
+
+        before = "# Checklist\n\n" + "## Task\n\n- [ ] Verify\n- [ ] Publish\n\n" * 60
+        current = before.replace("- [ ] Verify", "- [x] Verify", 1)
+        for ignore in (False, True):
+            with self.subTest(ignore_whitespace=ignore):
+                rows = project_diff(before, current, ignore_whitespace=ignore)
+                self.assertEqual(sum(row.kind == "removed" for row in rows), 1)
+                self.assertEqual(sum(row.kind == "added" for row in rows), 1)
+                compact = compact_rows(rows)
+                self.assertLess(len(compact), 15)
+                self.assertTrue(any(row.kind == "omitted" for row in compact))
+                self.assertEqual("".join(row.text for row in rows if row.new_line is not None), current)
+
+    def test_repetitive_markdown_between_distant_edits_stays_unchanged(self) -> None:
+        """Frequent lines remain anchors even without a shared prefix or suffix."""
+
+        before = "# Checklist\n\n" + "## Task\n\n- [ ] Verify\n- [ ] Publish\n\n" * 60 + "End\n"
+        current = before.replace("# Checklist\n", "# Release checklist\n").removesuffix("End\n") + "Completed\n"
+        for ignore in (False, True):
+            with self.subTest(ignore_whitespace=ignore):
+                rows = project_diff(before, current, ignore_whitespace=ignore)
+                self.assertEqual(sum(row.kind == "removed" for row in rows), 2)
+                self.assertEqual(sum(row.kind == "added" for row in rows), 2)
+                self.assertLess(len(compact_rows(rows)), 15)
+                self.assertEqual("".join(row.text for row in rows if row.new_line is not None), current)
+                self.assertEqual("".join(row.text for row in rows if row.old_line is not None), before)
 
     def test_unicode_crlf_and_missing_final_newline_survive(self) -> None:
         """Projection never normalizes the source's line endings or characters."""
