@@ -1,6 +1,7 @@
 """Workflow tests for the dedicated repository Update modal."""
 
 import unittest
+from unittest.mock import MagicMock
 
 import gi
 
@@ -56,6 +57,28 @@ class RepositoryUpdateDialogTest(RepositoryDialogFixture, unittest.TestCase):
             dialog.phase_label.get_text(), "No remote source"
         )
         self.assertIn("nothing to update", dialog.detail_label.get_text())
+
+    def test_hg_divergence_offers_merge_only_after_explicit_confirmation(self) -> None:
+        """Update releases its watcher and closes before opening the merge modal."""
+
+        dialog = self._open(RepositoryUpdateDialog, MercurialSCM(self.temporary.name))
+        callback = MagicMock()
+        dialog.on_merge_heads = callback
+        self._complete(0)
+        self._complete(1, "[]")
+        self._complete(2, "https://example.test/repository\n")
+        self._complete(3, "aaa\n")
+        self._complete(4)
+        self._complete(5, '[{"node":"aaa"},{"node":"bbb"}]')
+        self.assertTrue(dialog.merge_heads_button.get_visible())
+        callback.assert_not_called()
+        self.assertEqual(len(self.calls), 6)
+        dialog._on_response(dialog, Gtk.ResponseType.APPLY)
+        self.assertTrue(dialog.closed)
+        self.watcher.resume_with_full_refresh.assert_called_once_with(refresh_branch=True)
+        self.on_closed.assert_called_once_with()
+        callback.assert_called_once_with()
+        self.dialog = None
 
     def test_git_divergence_never_starts_merge(self) -> None:
         """A Git history advanced on both sides stops after comparison."""
