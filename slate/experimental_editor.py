@@ -490,6 +490,21 @@ class ExperimentalEditor(Gtk.Box):
             self.editor.buffer.delete_mark(self.pending_navigation[0])
             self.pending_navigation = None
         self.serial += 1
+        if self.editor.loading:
+            # 2026-11-14: il reload sostituisce tutto il buffer e collassa i mark
+            # della proiezione precedente. Riutilizzarli espande falsamente il
+            # primo gap per conservare un cursore ormai privo di coordinate valide.
+            self._delete_marks()
+            for first_mark, last_mark in self.expanded_gap_marks:
+                self.editor.buffer.delete_mark(first_mark)
+                self.editor.buffer.delete_mark(last_mark)
+            self.expanded_gap_marks.clear()
+            self.expanded_gaps.clear()
+            self.pending_selection = None
+            self.rows_serial = -1
+            if self.enabled and self.mode in {"compact", "unified", "side"}:
+                self._show_mode()
+            return
         self._sync_mode_buttons()
         if self.enabled and self.mode in {"unified", "compact"} and not self.syncing and not self.composing:
             self._render_projection()
@@ -577,6 +592,7 @@ class ExperimentalEditor(Gtk.Box):
                 # già visibile, senza espandere contesto alla prima apertura
                 # né interferire con una navigazione esplicita ancora pendente.
                 selection = (self._selection_offsets() if self.mode == "compact"
+                             and self.rows_serial >= 0
                              and self.mode in self.positioned_modes and self.pending_navigation is None else ())
                 for gap in compact_rows(candidate_rows):
                     if gap.kind != "omitted":
@@ -1366,6 +1382,10 @@ class ExperimentalEditor(Gtk.Box):
             self.renderer.view.grab_focus()
         elif self.mode in {"unified", "compact"}:
             self.projection_view.grab_focus()
+        elif self.mode == "code" and self.editor.historical:
+            # 2026-11-14: per i file eliminati Editor mostra la baseline;
+            # il sorgente corrente è vuoto e il suo scroller resta nascosto.
+            self.old_view.grab_focus()
         else:
             self.editor.view.grab_focus()
 
@@ -1374,7 +1394,7 @@ class ExperimentalEditor(Gtk.Box):
 
         if self.mode == "rendered":
             self.set_mode("code")
-        (self.projection_view if self.mode in {"unified", "compact"} else self.editor.view).grab_focus()
+        self.focus_view()
 
     def handle_key(self, event) -> bool:
         """Handle projection-specific shortcuts while save/undo remain canonical."""
