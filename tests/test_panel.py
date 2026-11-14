@@ -584,18 +584,35 @@ class SCMPanelTest(unittest.TestCase):
             [
                 "Open in Meld",
                 "Open in TortoiseHg",
-                "Verify…",
                 "|",
+                "Verify…",
                 "Update…",
+                "Merge heads…",
+                "Merge branch…",
+                "|",
                 "Publish…",
+                "|",
                 "New branch…",
                 "Switch branch…",
-                "Merge branch…",
                 "Assign tag…",
-                "|",
                 "Exclude repository",
             ],
         )
+
+    def test_repository_merge_heads_is_disabled_for_git(self) -> None:
+        """Git retains the menu group without exposing a Mercurial operation."""
+
+        self.panel.context_repository = RepositoryRef(".", "git")
+        menu = mock.MagicMock()
+        with mock.patch("slate.panel.Gtk.Menu", return_value=menu):
+            self.panel._show_repository_menu(None)
+        items = [call.args[0] for call in menu.append.call_args_list]
+        heads_item = next(
+            item for item in items
+            if not isinstance(item, Gtk.SeparatorMenuItem)
+            and item.get_child().get_children()[1].get_text() == "Merge heads…"
+        )
+        self.assertFalse(heads_item.get_sensitive())
 
     def test_remote_status_updates_only_the_repository_label(self) -> None:
         """Explicit verification changes one stable row without rebuilding it."""
