@@ -36,6 +36,7 @@ from .project_files import DirectoryInspection, ProjectFileOperations
 from .repository_actions import (
     RepositoryCreateBranchDialog,
     RepositoryMergeBranchDialog,
+    RepositoryMergeHeadsDialog,
     RepositoryPublishDialog,
     RepositorySwitchBranchDialog,
     RepositoryTagDialog,
@@ -5382,6 +5383,19 @@ class SlateWindow(Gtk.ApplicationWindow):
             scm,
             watcher,
             self._on_repository_dialog_closed,
+            partial(self._open_update_merge_heads, scm, watcher),
+        )
+        self.repository_dialog.show_all()
+        self.repository_dialog.start()
+
+    def _open_update_merge_heads(self, scm: SCM, watcher: RepoWatcher) -> None:
+        """Open the explicit head merge on the repository captured by Update."""
+
+        if self.repository_dialog is not None:
+            self.repository_dialog.present()
+            return
+        self.repository_dialog = RepositoryMergeHeadsDialog(
+            self, scm, watcher, self._on_repository_dialog_closed,
         )
         self.repository_dialog.show_all()
         self.repository_dialog.start()
@@ -5412,6 +5426,7 @@ class SlateWindow(Gtk.ApplicationWindow):
             "new_branch": RepositoryCreateBranchDialog,
             "switch_branch": RepositorySwitchBranchDialog,
             "merge_branch": RepositoryMergeBranchDialog,
+            "merge_heads": RepositoryMergeHeadsDialog,
             "tag": RepositoryTagDialog,
         }
         dialog_type = dialog_types.get(action)
