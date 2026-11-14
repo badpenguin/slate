@@ -12,6 +12,7 @@ from gi.repository import Gdk, Gtk
 from slate.repository_actions import (
     RepositoryCreateBranchDialog,
     RepositoryMergeBranchDialog,
+    RepositoryMergeHeadsDialog,
     RepositoryPublishDialog,
     RepositorySwitchBranchDialog,
     RepositoryTagDialog,
@@ -216,6 +217,68 @@ class RepositoryActionDialogTest(RepositoryDialogFixture, unittest.TestCase):
         flattened = [argument for argv, _callback, _kwargs in self.calls for argument in argv]
         self.assertNotIn("--abort", flattened)
         self.assertNotIn("commit", flattened)
+
+    def test_merge_heads_blocks_an_existing_merge(self) -> None:
+        """Pending merges stop head selection before any further command."""
+
+        dialog = self._open(RepositoryMergeHeadsDialog, MercurialSCM(self.temporary.name))
+        self._complete(0, "existing second parent")
+        self.assertEqual(dialog.phase_label.get_text(), "Merge already in progress")
+        self.assertEqual(len(self.calls), 1)
+
+    def test_merge_heads_blocks_unsaved_tracked_changes(self) -> None:
+        """Local edits prevent a merge rather than being implicitly combined."""
+
+        dialog = self._open(RepositoryMergeHeadsDialog, MercurialSCM(self.temporary.name))
+        self._complete(0)
+        self._complete(1, '[{"path":"file.php","status":"M"}]')
+        self.assertTrue(dialog.finished)
+        self.assertFalse(dialog.ready_to_submit)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_mercurial_merge_heads_selects_exact_same_branch_revision(self) -> None:
+        """Multiple same-branch heads allow explicit selection without a commit."""
+
+        dialog = self._open(RepositoryMergeHeadsDialog, MercurialSCM(self.temporary.name))
+        self._complete(0)
+        self._complete(1, "[]")
+        self._complete(2, "aaa\n")
+        self.assertEqual(self.calls[3][0], ["hg", "heads", "-Tjson", "."])
+        self._complete(3, '[{"node":"aaa"},{"node":"bbb"},{"node":"ccc"}]')
+        self.assertNotIn("aaa", dialog.targets)
+        dialog.branch_combo.set_active_id("ccc")
+        dialog._submit()
+        self.assertEqual(self.calls[4][0], dialog.scm.merge_branch_argv("ccc"))
+        self._complete(4)
+        self._complete(5, "pending merge")
+        self.assertEqual(dialog.phase_label.get_text(), "Merge ready")
+        self.assertFalse(any("commit" in argv for argv, _cb, _kw in self.calls))
+
+    def test_mercurial_merge_heads_requires_a_head_as_current_parent(self) -> None:
+        """A historical checkout cannot silently choose the starting head."""
+
+        dialog = self._open(RepositoryMergeHeadsDialog, MercurialSCM(self.temporary.name))
+        self._complete(0)
+        self._complete(1, "[]")
+        self._complete(2, "historical\n")
+        self._complete(3, '[{"node":"aaa"},{"node":"bbb"}]')
+        self.assertEqual(dialog.phase_label.get_text(), "Update required")
+        self.assertEqual(len(self.calls), 4)
+
+    def test_mercurial_merge_heads_conflicts_offer_existing_meld_flow(self) -> None:
+        """Same-branch conflicts use the standard explicit resolution workflow."""
+
+        dialog = self._open(RepositoryMergeHeadsDialog, MercurialSCM(self.temporary.name))
+        self._complete(0)
+        self._complete(1, "[]")
+        self._complete(2, "aaa\n")
+        self._complete(3, '[{"node":"aaa"},{"node":"bbb"}]')
+        dialog._submit()
+        self._complete(4, stderr="unresolved conflicts", returncode=1)
+        self._complete(5, '[{"path":"file.php","mergestatus":"U"}]')
+        self.assertTrue(dialog.meld_button.get_visible())
+        dialog._on_response(dialog, Gtk.ResponseType.APPLY)
+        self.assertEqual(self.calls[6][0], dialog.scm.merge_tool_argv())
 
     def test_existing_repository_modal_is_reused_instead_of_overlapped(self) -> None:
         """Window dispatch presents the active modal and never opens a second one."""
