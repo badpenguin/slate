@@ -365,6 +365,82 @@ class ExperimentalEditorTest(unittest.TestCase):
             workspace.shutdown()
             workspace.destroy()
 
+    def test_historical_editor_activation_focuses_visible_baseline(self) -> None:
+        """Activation and E must focus historical text instead of the hidden empty source."""
+
+        workspace = EditorWorkspace(Gtk.Box(), 11, MagicMock(), MagicMock(), MagicMock(), MagicMock())
+        try:
+            document = workspace.open_historical("project", self.temporary.name, "deleted.txt")
+            p = ExperimentalEditor(document)
+            document.experimental = p
+            p.base = "historical text\n"
+            p.old_buffer.set_text(p.base)
+            p.attach()
+            p.set_mode("code")
+            self.assertTrue(p.old_view.get_visible())
+            self.assertFalse(document.source_scroller.get_visible())
+            for activate in (document.mark_activated, p.focus_editor):
+                with self.subTest(action=activate.__name__), patch.object(p.old_view, "grab_focus") as visible, patch.object(
+                        document.view, "grab_focus") as hidden:
+                    activate()
+                    visible.assert_called_once_with()
+                    hidden.assert_not_called()
+        finally:
+            workspace.shutdown()
+            workspace.destroy()
+
+    def test_focus_editor_preserves_normal_source_and_diff_targets(self) -> None:
+        """The historical focus fix leaves normal source and diff activation unchanged."""
+
+        p = self.presentation
+        for mode in ("code", "side", "unified", "compact"):
+            with self.subTest(mode=mode):
+                p.set_mode(mode)
+                target = p.projection_view if mode in {"unified", "compact"} else self.editor.view
+                with patch.object(target, "grab_focus") as focus, patch.object(p.old_view, "grab_focus") as old:
+                    p.focus_editor()
+                    focus.assert_called_once_with()
+                    old.assert_not_called()
+
+    def test_external_reload_does_not_expand_stale_compact_spans(self) -> None:
+        """Reloading an open document must not expose unchanged leading text."""
+
+        p = self.presentation
+        before = "".join(f"line {number}\n" for number in range(1, 121))
+        current = before.replace("line 90\n", "changed 90\n")
+        self.editor.buffer.set_text(current)
+        self.editor.buffer.set_modified(False)
+        p.base = before
+        p.old_buffer.set_text(before)
+        p.rows = project_diff(before, current)
+        p.rows_serial = p.serial
+        p.rows_base_serial = p.base_serial
+        p.set_mode("compact")
+        p._replace_spans()
+        p._render_projection()
+        p.hunks = [89]
+        p._position_first_change()
+        updated = current.replace("line 54\n", "changed 54\n")
+        source = MagicMock()
+        source.load_contents_finish.return_value = (True, updated.encode(), "new-etag")
+        token = Gio.Cancellable()
+        self.editor.load_cancellable = token
+        self.editor.loading = True
+        with patch.object(self.editor, "_ensure_monitor"), patch.object(self.editor, "_validate_current_path", return_value=True):
+            self.editor._on_loaded(source, None, ("external", token))
+        self.assertEqual(p.stack.get_visible_child_name(), "loading")
+        with patch.object(self.editor, "get_mapped", return_value=True), patch(
+                "slate.experimental_editor.run_async", return_value=MagicMock()) as run:
+            p._refresh()
+        rows = project_diff(before, updated)
+        run.call_args.args[1](CommandResult((), 0, json.dumps([asdict(row) for row in rows]), ""))
+        visible = p.projection.get_text(p.projection.get_start_iter(), p.projection.get_end_iter(), True)
+        self.assertNotIn("line 1\n", visible)
+        self.assertIn("changed 54\n", visible)
+        self.assertIn("changed 90\n", visible)
+        self.assertLess(len(visible.splitlines()), 25)
+        self.assertEqual(p.text(), updated)
+
     def test_stale_gap_expansion_is_applied_after_worker_refresh(self) -> None:
         """Deleting a visible line then expanding a stale gap waits for valid coordinates."""
 
