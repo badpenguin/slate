@@ -26,6 +26,7 @@ class RepositoryUpdateDialog(RepositoryOperationDialog):
         scm: SCM,
         watcher: RepoWatcher,
         on_closed: Callable[[], None],
+        on_merge_heads: Callable[[], None] | None = None,
     ) -> None:
         """Build the shared modal shell for the guarded update transaction."""
 
@@ -38,8 +39,24 @@ class RepositoryUpdateDialog(RepositoryOperationDialog):
             cancellation_title="Update cancelled",
             allow_idle_close=False,
         )
+        self.on_merge_heads = on_merge_heads
+        self.merge_heads_button = self.add_button("Merge heads…", Gtk.ResponseType.APPLY)
+        self.merge_heads_button.set_no_show_all(True)
         self.current_node = ""
         self.upstream = ""
+
+    def _on_response(self, dialog: Gtk.Dialog, response: int) -> None:
+        """Hand divergence to an explicit merge after releasing this modal."""
+
+        if (response == Gtk.ResponseType.APPLY and not self.closed and self.finished
+                and self.merge_heads_button.get_visible() and self.on_merge_heads is not None):
+            # 2026-11-12: chiudere prima Update mantiene un solo proprietario
+            # della pausa watcher; il merge richiede poi una scelta esplicita.
+            callback = self.on_merge_heads
+            self._close()
+            callback()
+            return
+        super()._on_response(dialog, response)
 
     def _begin(self) -> None:
         """Begin preflight after all automatic commands have become quiet."""
@@ -175,6 +192,8 @@ class RepositoryUpdateDialog(RepositoryOperationDialog):
                 "Divergent history",
                 "The current branch has multiple heads: the working copy was not updated. An explicit merge is required.",
             )
+            if len(heads) > 1 and self.on_merge_heads is not None:
+                self.merge_heads_button.show()
         elif heads[0] == self.current_node:
             self._finish("Repository already up to date", "There are no new revisions.")
         else:
