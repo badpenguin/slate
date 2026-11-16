@@ -1228,8 +1228,12 @@ class BrowserManager:
         cache_home = Path(
             os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))
         )
-        self.data_directory = data_directory or data_home / "slate" / "webkit"
-        self.cache_directory = cache_directory or cache_home / "slate" / "webkit"
+        # 2026-11-16: separare cookie e cache del profilo senza esportare XDG
+        # alternativi ai programmi avviati nei terminali della stessa GUI.
+        self.data_directory = data_directory or Path(os.environ.get(
+            "SLATE_BROWSER_DATA", str(data_home / "slate" / "webkit")))
+        self.cache_directory = cache_directory or Path(os.environ.get(
+            "SLATE_BROWSER_CACHE", str(cache_home / "slate" / "webkit")))
         self.context: object | None = None
         self.data_manager: object | None = None
         self.normal_profile_ready = False
