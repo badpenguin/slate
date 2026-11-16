@@ -7,6 +7,7 @@ import binascii
 import hashlib
 import os
 import re
+import shlex
 import uuid
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -35,6 +36,27 @@ def is_codex_launcher_command(command: str) -> bool:
         command == prefix or command.startswith(prefix + " ")
         for prefix in ("codex resume", "codex --no-alt-screen resume")
     )
+
+
+def is_claude_launcher_command(command: str) -> bool:
+    """Recognize interactive Claude launchers without classifying maintenance commands."""
+
+    try:
+        parts = shlex.split(command)
+    except ValueError:
+        return False
+    if not parts or os.path.basename(parts[0]) != "claude":
+        return False
+    options = parts[1:parts.index("--")] if "--" in parts else parts[1:]
+    if any(part in {"-p", "--print", "--help", "-h", "--version", "-v"} for part in options):
+        return False
+    # 2026-11-16: un prompt iniziale è un normale avvio interattivo, anche
+    # con opzioni personalizzate; escludere i sottocomandi amministrativi
+    # invece di riconoscere soltanto un elenco ristretto di primi argomenti.
+    return len(parts) == 1 or parts[1] not in {
+        "auth", "mcp", "plugin", "plugins", "update", "install", "uninstall",
+        "doctor", "setup-token", "gateway", "auto-mode", "agents", "remote-control", "rc",
+    }
 
 
 def codex_inline_command(command: str) -> str:
@@ -111,6 +133,10 @@ class PaneInfo:
             self.command in {"node", "codex"}
             or self.command.startswith("codex-")
         ):
+            return False
+        # 2026-11-15: Claude resta attivo anche in attesa del prompt, come Codex;
+        # nascondere il pallino non deve cambiare la conservazione della sessione.
+        if self.agent_display == "Claude Code" and self.command in {"node", "claude"}:
             return False
         return self.running_process
 
@@ -650,20 +676,12 @@ class TerminalManager:
             [*self.tmux, "rename-session", "-t", f"={old_session}", new_session], renamed
         )
 
-    def request_codex_rename(self, project_name: str, terminal_name_value: str) -> None:
-        """Send a named Codex rename only to a verified foreground process."""
+    def request_agent_rename(self, project_name: str, terminal_name_value: str,
+                             *, agent: str | None = None) -> None:
+        """Send a rename only after verifying the foreground coding agent twice."""
 
-        # 2026-10-08: la shell potrebbe tornare in primo piano fra il controllo
-        # del processo e l'input; il nome inviato deve restare testo innocuo.
-        if not all(
-            character.isalnum() or character in " ._-"
-            for character in terminal_name_value
-        ):
-            self.on_error(
-                "Codex rename skipped: use letters, numbers, spaces, dots, "
-                "underscores or hyphens in the terminal name."
-            )
-            return
+        # 2026-11-15: condividere invio e protezioni evita differenze tra i due
+        # agenti; il foreground reale determina il destinatario, mai il titolo.
         key = terminal_key(project_name, terminal_name_value)
         terminal = self.terminals.get(key)
         if terminal is None:
@@ -681,24 +699,42 @@ class TerminalManager:
             if (
                 pane is None
                 or not pane.tty.startswith("/dev/")
-                or not (pane.command == "node" or pane.command.startswith("codex"))
+                or not (pane.command in {"node", "claude"} or pane.command.startswith("codex"))
             ):
                 return
 
             def process_ready(result: CommandResult) -> None:
-                """Send rename text only after confirming Codex owns the pane."""
+                """Send rename text only after identifying the foreground coding agent."""
 
+                detected = ("Codex" if self._foreground_is_codex(result.stdout) else
+                            "Claude Code" if self._foreground_is_claude(result.stdout) else None)
                 if (
                     result.ok
                     and self.terminals.get(key) is terminal
                     and self.sessions.get(key) == tmux_session
-                    and self._foreground_is_codex(result.stdout)
+                    and detected is not None and (agent is None or agent == detected)
                 ):
+                    # 2026-11-16: un nome valido per una scheda shell non deve
+                    # generare errori di rinomina chat se non esiste un agente.
+                    # 2026-10-08: la shell potrebbe tornare in primo piano fra il controllo
+                    # del processo e l'input; il nome inviato deve restare testo innocuo.
+                    if not all(
+                        character.isalnum() or character in " ._-"
+                        for character in terminal_name_value
+                    ):
+                        self.on_error(
+                            f"{detected} rename skipped: use letters, numbers, spaces, dots, "
+                            "underscores or hyphens in the terminal name."
+                        )
+                        return
+                    foreground_check = self._foreground_is_codex if detected == "Codex" else self._foreground_is_claude
+                    completed = self._codex_rename_sent if detected == "Codex" else self._claude_rename_sent
+
                     def text_sent(text_result: CommandResult) -> None:
                         """Wait until Codex's paste-burst window expires."""
 
                         if not text_result.ok:
-                            self._codex_rename_sent(text_result)
+                            completed(text_result)
                             return
 
                         def submit_after_delay() -> bool:
@@ -711,18 +747,18 @@ class TerminalManager:
                                 return GLib.SOURCE_REMOVE
 
                             def submit_process_ready(submit_result: CommandResult) -> None:
-                                """Submit only while Codex still owns the same TTY."""
+                                """Submit only while the same coding agent still owns the TTY."""
 
                                 if (
                                     submit_result.ok
                                     and self.terminals.get(key) is terminal
                                     and self.sessions.get(key) == tmux_session
-                                    and self._foreground_is_codex(submit_result.stdout)
+                                    and foreground_check(submit_result.stdout)
                                 ):
                                     run_async(
                                         [*self.tmux, "send-keys", "-t",
                                          f"={tmux_session}:", "Enter"],
-                                        self._codex_rename_sent,
+                                        completed,
                                     )
 
                             run_async(
@@ -756,6 +792,43 @@ class TerminalManager:
             )
 
         self.query_panes(panes_ready, include_duration=False)
+
+    def request_codex_rename(self, project_name: str, terminal_name_value: str) -> None:
+        """Retain the explicit Codex rename entry point for existing callers."""
+
+        TerminalManager.request_agent_rename(self, project_name, terminal_name_value, agent="Codex")
+
+    def _claude_rename_sent(self, result: CommandResult) -> None:
+        """Report failed Claude rename input without retrying it."""
+
+        if not result.ok:
+            self.on_error(self._error("Renaming Claude Code chat", result))
+
+    @staticmethod
+    def _foreground_is_claude(output: str) -> bool:
+        """Recognize native or npm Claude only as the foreground group leader."""
+
+        for line in output.splitlines():
+            fields = line.split(None, 4)
+            if len(fields) != 5:
+                continue
+            try:
+                pid, pgid, foreground_pgid = map(int, fields[:3])
+            except ValueError:
+                continue
+            if pid != pgid or pgid != foreground_pgid:
+                continue
+            command, arguments = fields[3], fields[4]
+            if command == "claude":
+                return True
+            if command == "node":
+                parts = arguments.split()
+                if len(parts) > 1 and (
+                    "@anthropic-ai/claude-code/" in parts[1]
+                    or os.path.basename(parts[1]) in {"claude", "claude.js"}
+                ):
+                    return True
+        return False
 
     def _codex_rename_sent(self, result: CommandResult) -> None:
         """Report a failed explicit Codex rename input without retrying it."""
@@ -1106,7 +1179,8 @@ class TerminalManager:
                 project_name,
                 project_path,
                 terminal_name_value,
-                "Codex" if is_codex_launcher else None,
+                "Codex" if is_codex_launcher else
+                "Claude Code" if initial_command and is_claude_launcher_command(initial_command) else None,
             )
         if initial_command:
             self._feed_initial_command(terminal, initial_command)
