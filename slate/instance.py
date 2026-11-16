@@ -60,6 +60,11 @@ class InstanceLock:
     def default_path() -> Path:
         """Return a per-user runtime path that disappears at logout when possible."""
 
+        # 2026-11-16: i profili persistenti possono convivere con l'istanza
+        # personale, ma due avvii dello stesso profilo condividono il lock.
+        profile_lock = os.environ.get("SLATE_INSTANCE_LOCK")
+        if profile_lock:
+            return Path(profile_lock)
         runtime = os.environ.get("XDG_RUNTIME_DIR")
         if runtime:
             return Path(runtime) / "slate.lock"
