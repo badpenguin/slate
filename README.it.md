@@ -17,7 +17,7 @@ directory di lavoro.
 
 - un elenco ordinato di progetti e relativi terminali;
 - terminali persistenti tramite un server tmux dedicato;
-- avvio rapido di Codex o di qualsiasi comando shell;
+- avvio rapido di Codex, Claude Code o di qualsiasi comando shell;
 - stato e operazioni essenziali per repository Git e Mercurial;
 - esplorazione dei file con anteprima e azioni contestuali;
 - editor GtkSourceView unico con diff modificabili compatti, unificati e
@@ -102,7 +102,11 @@ TortoiseHg è disponibile separatamente nell'Arch User Repository (AUR).
 
 Il pulsante **Codex** richiede la
 [Codex CLI](https://learn.chatgpt.com/docs/codex/cli), già installata e
-autenticata. Tutte le altre funzioni di SLATE restano utilizzabili senza Codex.
+autenticata.
+
+Il pulsante **Claude Code** richiede [Claude Code](https://code.claude.com/docs/en/overview), già installato e autenticato.
+
+Entrambe le integrazioni sono opzionali; le altre funzioni di SLATE restano utilizzabili senza di esse.
 
 ### Clone e avvio
 
@@ -136,7 +140,7 @@ La finestra è divisa in tre colonne:
 3. **Revisions/Files**: modifiche dei repository oppure albero dei file.
 
 ```text
-New Project | New Terminal | Execute ▾ | Codex | Open URL | Incognito
+New Project | New Terminal | Execute ▾ | Codex | Claude Code | Open URL | Incognito
 ┌────────────────────────┬──────────────────────────────────────────┬────────────────────────────┐
 │ PROJECTS               │ WORKSPACE                                │ CHANGES | FILES            │
 ├────────────────────────┼──────────────────────────────────────────┼────────────────────────────┤
@@ -180,6 +184,31 @@ sessioni tmux, comprese le shell inattive. Per i file non salvati viene ancora
 chiesto se salvarli o scartarli; annullando, SLATE resta aperto. Restart non
 chiede se mantenere tmux in esecuzione.
 
+### Profili separati
+
+Per screenshot o verifiche manuali, avviare un profilo persistente inizialmente vuoto:
+
+```console
+slate --profile screenshots
+```
+
+La configurazione predefinita è `~/.config/slate/profiles/screenshots/config.json`.
+
+Il profilo ha identità applicativa, lock, server tmux, cookie e cache del browser propri, quindi può restare aperto insieme
+all'istanza personale senza mostrarne i progetti.
+
+Mantiene le impostazioni tra gli avvii e con Restart; non viene copiata la configurazione personale.
+
+I dati del browser sono in `~/.local/share/slate/profiles/screenshots/webkit` e la cache in
+`~/.cache/slate/profiles/screenshots/webkit`, rispettando gli override delle corrispondenti directory XDG.
+
+I nomi accettano 1–64 lettere ASCII, cifre, underscore e trattini, iniziando con una lettera o cifra.
+
+Per la diagnostica in primo piano usare `slate --profile screenshots --debug`.
+
+`--agent-debug` resta una modalità temporanea distinta e non si combina con `--profile`.
+
+
 ## Terminali
 
 ### Creazione e persistenza
@@ -187,6 +216,11 @@ chiede se mantenere tmux in esecuzione.
 **New Terminal** crea una shell persistente. **Execute** accetta una riga di
 comando e assegna automaticamente un nome come `ssh-1` o `npm-1`. **Codex** crea
 un terminale `codex-N` e avvia `codex resume`.
+
+**Claude Code** crea un terminale `claude-N` e apre il selettore delle sessioni del progetto con `claude --resume`.
+
+Entrambi i launcher attivano le notifiche tramite terminal bell per la sola invocazione, usando la campanella di SLATE
+senza modificare le impostazioni globali degli agenti.
 
 La sezione **Commands** di **Settings** definisce launcher globali riutilizzabili.
 Ogni launcher ha una label, un comando shell e un'icona scelta fra quelle
@@ -203,11 +237,11 @@ dall'elenco.
 
 Le shell semplici hanno una history separata per ciascun terminale e progetto,
 salvata fuori dalla directory di lavoro. La sua identità resta invariata quando
-il terminale viene rinominato. Codex e i comandi personalizzati usano invece le
+il terminale viene rinominato. Codex, Claude Code e i comandi personalizzati usano invece le
 impostazioni di history già previste dalla loro shell.
 
 Un terminale può essere rinominato con **Rename** o `F2`. Quando nel terminale
-è attivo Codex, SLATE invia anche `/rename NOME` per rinominare la conversazione.
+è attivo Codex o Claude Code, SLATE invia anche `/rename NOME` per rinominare la conversazione.
 
 ### Scorciatoie
 
