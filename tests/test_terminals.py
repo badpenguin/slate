@@ -16,6 +16,7 @@ from slate.terminals import (
     TerminalManager,
     codex_inline_command,
     is_codex_launcher_command,
+    is_claude_launcher_command,
     project_history,
     session_name,
     slug,
@@ -361,6 +362,41 @@ class TerminalHelpersTest(unittest.TestCase):
             "/tmp/repo",
             "codex-1",
             "Codex",
+        )
+        owner._feed_initial_command.assert_called_once_with(terminal, command)
+
+    def test_claude_resume_overrides_keep_agent_metadata(self) -> None:
+        """The configured Claude Code launcher remains labelled after VTE attachment."""
+
+        command = "claude --resume"
+        terminal = MagicMock()
+        owner = SimpleNamespace(
+            spawn_cancellables={"repo/claude-1": object()},
+            initial_commands={"repo/claude-1": command},
+            sessions={"repo/claude-1": "repo--claude-1"},
+            _configure_server=MagicMock(),
+            _set_metadata=MagicMock(),
+            _feed_initial_command=MagicMock(),
+            request_activity_refresh=MagicMock(),
+            on_error=MagicMock(),
+        )
+        owner.terminals = {"repo/claude-1": terminal}
+        owner.closing_keys = set()
+        owner.shutting_down = False
+        owner._key_for_terminal = TerminalManager._key_for_terminal.__get__(owner)
+        TerminalManager._on_spawned(
+            owner,
+            terminal,
+            123,
+            None,
+            ("repo/claude-1", "repo", "/tmp/repo", "claude-1"),
+        )
+        owner._set_metadata.assert_called_once_with(
+            "repo--claude-1",
+            "repo",
+            "/tmp/repo",
+            "claude-1",
+            "Claude Code",
         )
         owner._feed_initial_command.assert_called_once_with(terminal, command)
 
@@ -806,6 +842,85 @@ class TerminalHelpersTest(unittest.TestCase):
         owner.on_error.assert_not_called()
         owner._set_metadata.assert_not_called()
 
+    def test_claude_launchers_distinguish_sessions_from_maintenance_and_print_mode(self) -> None:
+        """Only interactive Claude launchers receive agent metadata and icons."""
+
+        for command in ("claude", 'claude "Analizza questo progetto"',
+                        'claude --permission-mode default "Analizza questo progetto"',
+                        'claude -- "--print"', "claude --resume", "claude -r session", "claude --continue",
+                        "claude --resume --settings '{\"preferredNotifChannel\":\"terminal_bell\"}'"):
+            with self.subTest(command=command):
+                self.assertTrue(is_claude_launcher_command(command))
+        for command in ("claude update", "claude auth login", "claude mcp list", "claude plugin list",
+                        "claude doctor", "claude -p hello", "claude --resume --print",
+                        "printf claude", "claude --resume '"):
+            with self.subTest(command=command):
+                self.assertFalse(is_claude_launcher_command(command))
+
+    def test_claude_activity_dot_does_not_authorize_closing_its_process(self) -> None:
+        """Claude hides the generic dot while retaining its live process lifecycle."""
+
+        for command in ("claude", "node"):
+            pane = PaneInfo("repo--claude-1", command, 123, agent_display="Claude Code")
+            self.assertFalse(pane.active)
+            self.assertTrue(pane.running_process)
+        self.assertTrue(PaneInfo("repo--claude-1", "mc", 123, agent_display="Claude Code").active)
+        self.assertTrue(PaneInfo("repo--plain", "node", 123).active)
+
+    def test_claude_foreground_detection_rejects_other_node_apps_and_background_agents(self) -> None:
+        """Native and npm Claude must lead the foreground group before receiving input."""
+
+        for output in ("123 123 123 claude claude --resume\n",
+                       "123 123 123 node node /opt/@anthropic-ai/claude-code/cli.js\n"):
+            self.assertTrue(TerminalManager._foreground_is_claude(output))
+        for output in ("123 123 123 node node /srv/app.js claude\n",
+                       "123 123 456 claude claude\n456 456 456 vim vim file\n",
+                       "123 123 123 codex codex resume\n"):
+            self.assertFalse(TerminalManager._foreground_is_claude(output))
+
+    def test_claude_rename_verifies_foreground_and_submits_after_paste_delay(self) -> None:
+        """F2 submits /rename to Claude with an explicit Enter after checking its TTY twice."""
+
+        owner = TerminalManager.__new__(TerminalManager)
+        terminal = MagicMock()
+        owner.terminals = {"Repo/Work two": terminal}
+        owner.sessions = {"Repo/Work two": "repo--work-two"}
+        owner.tmux = ("tmux", "-L", "slate")
+        owner.query_panes = MagicMock()
+        owner._claude_rename_sent = MagicMock()
+        with patch("slate.terminals.run_async") as run, patch("slate.terminals.GLib.timeout_add") as timeout:
+            owner.request_agent_rename("Repo", "Work two")
+            owner.query_panes.call_args.args[0]([PaneInfo("repo--work-two", "claude", 123, "/dev/pts/9")])
+            run.call_args.args[1](CommandResult((), 0, "123 123 123 claude claude --resume\n", ""))
+            self.assertEqual(run.call_args.args[0][-2:], ["-l", "/rename Work two"])
+            self.assertEqual(run.call_args.args[0][5], "=repo--work-two:")
+            run.call_args.args[1](CommandResult((), 0, "", ""))
+            self.assertEqual(run.call_count, 2)
+            timeout.call_args.args[1]()
+            run.call_args.args[1](CommandResult((), 0, "123 123 123 claude claude --resume\n", ""))
+            self.assertEqual(run.call_args.args[0][-1], "Enter")
+            self.assertEqual(run.call_count, 4)
+        terminal.feed_child.assert_not_called()
+
+    def test_claude_rename_never_submits_after_another_program_takes_foreground(self) -> None:
+        """A delayed Enter cannot be sent to a replacement application or a different agent."""
+
+        for replacement in ("123 123 123 node node /srv/app.js\n", "123 123 123 codex codex resume\n"):
+            with self.subTest(replacement=replacement):
+                owner = TerminalManager.__new__(TerminalManager)
+                owner.terminals = {"Repo/work": MagicMock()}
+                owner.sessions = {"Repo/work": "repo--work"}
+                owner.tmux = ("tmux", "-L", "slate")
+                owner.query_panes = MagicMock()
+                with patch("slate.terminals.run_async") as run, patch("slate.terminals.GLib.timeout_add") as timeout:
+                    owner.request_agent_rename("Repo", "work")
+                    owner.query_panes.call_args.args[0]([PaneInfo("repo--work", "claude", 123, "/dev/pts/9")])
+                    run.call_args.args[1](CommandResult((), 0, "123 123 123 claude claude\n", ""))
+                    run.call_args.args[1](CommandResult((), 0, "", ""))
+                    timeout.call_args.args[1]()
+                    run.call_args.args[1](CommandResult((), 0, replacement, ""))
+                    self.assertEqual(run.call_count, 3)
+
     def test_codex_rename_checks_foreground_before_sending_input(self) -> None:
         """F2 sends the slash command only to the still-attached Codex pane."""
 
@@ -904,14 +1019,18 @@ class TerminalHelpersTest(unittest.TestCase):
         terminal.feed_child.assert_not_called()
 
     def test_codex_rename_rejects_shell_metacharacters_in_title(self) -> None:
-        """A title must not execute shell syntax if Codex exits before delivery."""
+        """Unsafe chat names remain blocked after confirming an actual foreground agent."""
 
-        owner = SimpleNamespace(
-            on_error=MagicMock(),
-            query_panes=MagicMock(),
-        )
-        TerminalManager.request_codex_rename(owner, "Repo", "work; echo bad")
-        owner.query_panes.assert_not_called()
+        owner = TerminalManager.__new__(TerminalManager)
+        owner.on_error = MagicMock()
+        owner.query_panes = MagicMock()
+        owner.terminals = {"Repo/work; echo bad": MagicMock()}
+        owner.sessions = {"Repo/work; echo bad": "repo--work-echo-bad"}
+        with patch("slate.terminals.run_async") as run:
+            owner.request_codex_rename("Repo", "work; echo bad")
+            owner.query_panes.call_args.args[0]([PaneInfo("repo--work-echo-bad", "codex", 123, "/dev/pts/9")])
+            run.call_args.args[1](CommandResult((), 0, "123 123 123 codex codex resume\n", ""))
+            self.assertEqual(run.call_count, 1)
         owner.on_error.assert_called_once()
 
     def test_codex_rename_skips_a_different_pane_command(self) -> None:
