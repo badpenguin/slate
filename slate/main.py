@@ -20,6 +20,7 @@ from .browser import WEBKIT_DEPENDENCY_ERROR
 from .config import ConfigStore
 from .instance import AlreadyRunningError, InstanceLock
 from .preview import CMARK_DEPENDENCY_ERROR
+from .profiles import parse_profile, prepare_profile
 from .window import SlateWindow
 
 
@@ -140,7 +141,12 @@ def _prepare_agent_debug(
     # 2026-08-16: la seconda istanza è sicura soltanto se config, D-Bus e tmux
     # non possono scrivere o collegarsi alle risorse dell'istanza principale.
     configured_path = os.environ.get("SLATE_CONFIG")
+    inherited_profile = os.environ.pop("SLATE_PROFILE", None)
     production_config = Path.home() / ".config" / "slate" / "config.json"
+    # 2026-11-16: i terminali ereditano il profilo della GUI; un agent-debug
+    # avviato da lì deve copiarlo in temporaneo e non riusarne tmux o config.
+    if inherited_profile and configured_path:
+        production_config = Path(configured_path).expanduser()
     if (
         configured_path is None
         or Path(configured_path).expanduser().resolve() == production_config.resolve()
@@ -149,9 +155,9 @@ def _prepare_agent_debug(
         if production_config.exists():
             shutil.copy2(production_config, debug_config)
         os.environ["SLATE_CONFIG"] = str(debug_config)
-    if os.environ.get("SLATE_TMUX_SOCKET", "slate") == "slate":
+    if inherited_profile or os.environ.get("SLATE_TMUX_SOCKET", "slate") == "slate":
         os.environ["SLATE_TMUX_SOCKET"] = f"slate-agent-debug-{debug_pid}"
-    if os.environ.get("SLATE_APPLICATION_ID", "it.slate.SLATE") == "it.slate.SLATE":
+    if inherited_profile or os.environ.get("SLATE_APPLICATION_ID", "it.slate.SLATE") == "it.slate.SLATE":
         os.environ["SLATE_APPLICATION_ID"] = (
             f"it.slate.SLATE.AgentDebug.p{debug_pid}"
         )
@@ -159,6 +165,10 @@ def _prepare_agent_debug(
     # uno smoke isolato non deve contaminare il profilo browser di produzione.
     os.environ["XDG_DATA_HOME"] = str(Path(debug_directory.name) / "data")
     os.environ["XDG_CACHE_HOME"] = str(Path(debug_directory.name) / "cache")
+    # 2026-11-16: anche un debug avviato da un terminale di un profilo deve
+    # usare browser temporanei, senza ereditare le sue directory persistenti.
+    os.environ["SLATE_BROWSER_DATA"] = str(Path(debug_directory.name) / "data" / "slate" / "webkit")
+    os.environ["SLATE_BROWSER_CACHE"] = str(Path(debug_directory.name) / "cache" / "slate" / "webkit")
     os.environ["SLATE_AGENT_DEBUG"] = "1"
     return clean_argv, debug_directory
 
@@ -183,6 +193,13 @@ def main(argv: list[str] | None = None, *, restart_debug_directory: str | None =
     """Validate dependencies, acquire the local lock and run GTK."""
 
     arguments = list(sys.argv if argv is None else argv)
+    try:
+        arguments, profile = parse_profile(arguments)
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    if profile is not None:
+        prepare_profile(profile)
     clean_argv, debug_directory = _prepare_agent_debug(arguments)
     agent_debug = debug_directory is not None or restart_debug_directory is not None
     if not validate_dependencies():
