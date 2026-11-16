@@ -13,7 +13,7 @@ files inside working directories.
 
 - an ordered list of projects and their terminals;
 - persistent terminals through a dedicated tmux server;
-- quick launch of Codex or any shell command;
+- quick launch of Codex, Claude Code, or any shell command;
 - status and essential operations for Git and Mercurial repositories;
 - file browsing with previews and context actions;
 - one GtkSourceView editor with editable compact, unified, and side-by-side diffs,
@@ -99,7 +99,11 @@ TortoiseHg is available separately from the Arch User Repository (AUR).
 
 The **Codex** button requires the
 [Codex CLI](https://learn.chatgpt.com/docs/codex/cli), already installed and
-authenticated. All other SLATE features remain available without Codex.
+authenticated.
+
+The **Claude Code** button requires [Claude Code](https://code.claude.com/docs/en/overview), already installed and authenticated.
+
+Both integrations are optional; other SLATE features remain available without them.
 
 ### Clone and launch
 
@@ -133,7 +137,7 @@ The window is divided into three columns:
 3. **Revisions/Files**: repository changes or the file tree.
 
 ```text
-New Project | New Terminal | Execute ▾ | Codex | Open URL | Incognito
+New Project | New Terminal | Execute ▾ | Codex | Claude Code | Open URL | Incognito
 ┌────────────────────────┬──────────────────────────────────────────┬────────────────────────────┐
 │ PROJECTS               │ WORKSPACE                                │ CHANGES | FILES            │
 ├────────────────────────┼──────────────────────────────────────────┼────────────────────────────┤
@@ -177,6 +181,31 @@ session, including idle shells. Unsaved editor files still require a save or
 discard decision; cancelling keeps SLATE open. Restart does not ask whether to
 keep tmux running.
 
+### Separate profiles
+
+Run a persistent, initially empty profile for screenshots or manual checks:
+
+```console
+slate --profile screenshots
+```
+
+The default configuration is `~/.config/slate/profiles/screenshots/config.json`.
+
+The profile has its own application identity, runtime lock, tmux server, browser cookies and cache, so it can run alongside your
+personal instance without displaying its projects.
+
+It keeps its settings across launches and Restart; no personal configuration is copied.
+
+Browser data is under `~/.local/share/slate/profiles/screenshots/webkit` and cache under
+`~/.cache/slate/profiles/screenshots/webkit`, respecting the corresponding XDG directory overrides.
+
+Profile names accept 1–64 ASCII letters, digits, underscores and hyphens, starting with a letter or digit.
+
+Use `slate --profile screenshots --debug` for foreground diagnostics.
+
+`--agent-debug` remains a separate temporary mode and cannot be combined with `--profile`.
+
+
 ## Terminals
 
 ### Creation and persistence
@@ -184,6 +213,11 @@ keep tmux running.
 **New Terminal** creates a persistent shell. **Execute** accepts a command line and
 automatically assigns a name such as `ssh-1` or `npm-1`. **Codex** creates a
 `codex-N` terminal and starts `codex resume`.
+
+**Claude Code** creates a `claude-N` terminal and opens the project session picker with `claude --resume`.
+
+Both launchers enable terminal bell notifications for that invocation, using SLATE's existing attention bell without changing
+user-wide agent settings.
 
 The **Commands** section in **Settings** defines reusable global launchers. Each
 launcher has a label, a shell command, and an icon selected from the icons
@@ -200,9 +234,9 @@ the finished terminal from the list.
 
 Plain shell terminals have separate history files for each terminal and project,
 kept outside the working directory. Their history identity survives renaming.
-Codex and custom-command terminals use their existing shell history settings.
+Codex, Claude Code, and custom-command terminals use their existing shell history settings.
 
-A terminal can be renamed with **Rename** or `F2`. When Codex is running in that
+A terminal can be renamed with **Rename** or `F2`. When Codex or Claude Code is running in that
 terminal, SLATE also submits `/rename NAME` to rename its conversation.
 
 ### Shortcuts
