@@ -1,6 +1,8 @@
 """Focused window-action tests without constructing another SLATE GUI."""
 
 import io
+import json
+import shlex
 import subprocess
 import tempfile
 import time
@@ -22,8 +24,8 @@ from slate.processes import CommandResult
 from slate.preview import FilePreview
 from slate.scm.base import FileStatus, RepositoryRef, RepositorySyncStatus
 from slate.scm.git import GitSCM
-from slate.terminals import PaneInfo
-from slate.window import SlateWindow, _CODEX_RESUME_COMMAND, _moved_sequence
+from slate.terminals import PaneInfo, TerminalManager
+from slate.window import SlateWindow, _CODEX_RESUME_COMMAND, _CLAUDE_RESUME_COMMAND, _moved_sequence
 
 
 class WindowActionTest(unittest.TestCase):
@@ -3160,7 +3162,7 @@ class WindowActionTest(unittest.TestCase):
                     owner._select_tree_row.assert_called_once_with("A", "renamed")
                 else:
                     owner._select_tree_row.assert_not_called()
-                owner.terminals.request_codex_rename.assert_called_once_with("A", "renamed")
+                owner.terminals.request_agent_rename.assert_called_once_with("A", "renamed")
 
     def test_terminal_rename_transfers_persisted_icon(self) -> None:
         """Renaming a session preserves the icon attached to its old identity."""
@@ -3203,7 +3205,7 @@ class WindowActionTest(unittest.TestCase):
             project["terminal_commands"],
             {"system-logs": "journalctl -f"},
         )
-        terminals.request_codex_rename.assert_not_called()
+        terminals.request_agent_rename.assert_not_called()
 
     def test_f2_requests_codex_rename_after_terminal_rename_succeeds(self) -> None:
         """The Codex slash command follows only a successful F2 rename."""
@@ -3237,9 +3239,75 @@ class WindowActionTest(unittest.TestCase):
             SlateWindow._prompt_terminal_rename(owner, send_codex_rename=True)
         renamed = terminals.rename.call_args.args[3]
         renamed(False)
-        terminals.request_codex_rename.assert_not_called()
+        terminals.request_agent_rename.assert_not_called()
         renamed(True)
-        terminals.request_codex_rename.assert_called_once_with("repo", "work")
+        terminals.request_agent_rename.assert_called_once_with("repo", "work")
+
+    def test_f2_plain_shell_with_parenthesized_title_has_no_agent_error(self):
+        """A valid local tab name must not trigger an unrelated coding-agent error."""
+        project = {'name': 'Repo', 'terminals': ['main'], 'last_terminal': 'main'}
+        manager = TerminalManager.__new__(TerminalManager)
+        manager.terminals = {'Repo/Build (dev)': MagicMock()}
+        manager.sessions = {'Repo/Build (dev)': 'repo--build-dev'}
+        def shell_panes(callback, **_kwargs):
+            """Complete the pane query with a normal shell rather than a coding agent."""
+
+            callback([PaneInfo('repo--build-dev', 'bash', 123, '/dev/pts/9')])
+
+        manager.query_panes = MagicMock(side_effect=shell_panes)
+        manager.on_error = MagicMock()
+        manager.rename = MagicMock()
+        workspace = MagicMock()
+        workspace.get_visible_child.return_value = workspace.terminal_page
+        preview = MagicMock()
+        preview.get_visible.return_value = False
+        search = MagicMock()
+        search.get_visible.return_value = False
+        owner = SimpleNamespace(
+            _selected_terminal=MagicMock(return_value=(project, 'main')),
+            _show_error=MagicMock(), terminals=manager,
+            config=SimpleNamespace(data={'active_terminal': 'Repo/main'}, save=MagicMock()),
+            active_project_name='Repo', editor_workspace=workspace, preview=preview,
+            project_search=search, _populate_projects=MagicMock(), _select_tree_row=MagicMock(),
+        )
+        owner._validate_terminal_name = SlateWindow._validate_terminal_name.__get__(owner)
+        dialog, entry = MagicMock(), MagicMock()
+        dialog.run.return_value = Gtk.ResponseType.OK
+        entry.get_text.return_value = 'Build (dev)'
+        with patch('slate.window.Gtk.Dialog', return_value=dialog), patch('slate.window.Gtk.Entry', return_value=entry):
+            SlateWindow._prompt_terminal_rename(owner, send_codex_rename=True)
+        manager.rename.call_args.args[3](True)
+        self.assertEqual(project['terminals'], ['Build (dev)'])
+        owner._show_error.assert_not_called()
+        manager.on_error.assert_not_called()
+
+    def test_interactive_claude_with_initial_prompt_gets_agent_metadata(self):
+        """Execute can launch Claude with an initial prompt and must retain its agent identity."""
+        command = 'claude "Analizza questo progetto"'
+        terminal = MagicMock()
+        owner = SimpleNamespace(
+            spawn_cancellables={'repo/claude-1': object()},
+            initial_commands={'repo/claude-1': command}, sessions={'repo/claude-1': 'repo--claude-1'},
+            terminals={'repo/claude-1': terminal}, closing_keys=set(), shutting_down=False,
+            _configure_server=MagicMock(), _set_metadata=MagicMock(),
+            _feed_initial_command=MagicMock(), request_activity_refresh=MagicMock(), on_error=MagicMock(),
+        )
+        owner._key_for_terminal = TerminalManager._key_for_terminal.__get__(owner)
+        TerminalManager._on_spawned(owner, terminal, 123, None,
+                                   ('repo/claude-1', 'repo', '/tmp/repo', 'claude-1'))
+        owner._feed_initial_command.assert_called_once_with(terminal, command)
+        owner._set_metadata.assert_called_once_with('repo--claude-1', 'repo', '/tmp/repo', 'claude-1', 'Claude Code')
+
+    def test_resume_claude_uses_project_launcher_and_session_only_bell_settings(self) -> None:
+        """Claude opens a resumable terminal without changing global Claude settings."""
+
+        owner = SimpleNamespace(_create_terminal=MagicMock())
+        SlateWindow._on_resume_claude(owner, MagicMock())
+        owner._create_terminal.assert_called_once_with(_CLAUDE_RESUME_COMMAND, name_prefix="claude")
+        parts = shlex.split(_CLAUDE_RESUME_COMMAND)
+        self.assertEqual(parts[:2], ["claude", "--resume"])
+        self.assertEqual(json.loads(parts[parts.index("--settings") + 1]),
+                         {"preferredNotifChannel": "terminal_bell"})
 
     def test_resume_codex_uses_native_bell_per_invocation(self) -> None:
         """The standard launcher isolates native BEL settings to its terminal."""
