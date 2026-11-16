@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- 2026-11-15: local orange asterisk distinguishes the Claude launcher. -->
+  <g stroke="#c6613f" stroke-width="2.4" stroke-linecap="round">
+    <path d="M12 3v18M3 12h18M5.64 5.64l12.72 12.72M5.64 18.36L18.36 5.64M7.5 4.2l9 15.6M4.2 7.5l15.6 9M4.2 16.5l15.6-9M7.5 19.8l9-15.6"/>
+  </g>
+</svg>
