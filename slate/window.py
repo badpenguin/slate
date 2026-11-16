@@ -57,6 +57,7 @@ from .terminals import (
     PaneInfo,
     TerminalManager,
     is_codex_launcher_command,
+    is_claude_launcher_command,
     session_name,
     slug,
     terminal_key,
@@ -75,6 +76,11 @@ _CODEX_RESUME_COMMAND = (
     " -c 'tui.notification_method=\"bel\"'"
     " -c 'tui.notification_condition=\"always\"'"
 )
+
+
+# 2026-11-15: il bell è limitato al launcher e non scrive configurazioni Claude
+# globali o file nelle working copy; --resume apre il selettore del progetto.
+_CLAUDE_RESUME_COMMAND = "claude --resume --settings '{\"preferredNotifChannel\":\"terminal_bell\"}'"
 
 
 def _moved_sequence(
@@ -405,6 +411,10 @@ class SlateWindow(Gtk.ApplicationWindow):
             self._on_resume_codex,
             icon_path=Path(__file__).with_name("codex.svg"),
         )
+        resume_claude = self._header_action_button(
+            "Claude Code", "system-run", self._on_resume_claude,
+            icon_path=Path(__file__).with_name("claude.svg"),
+        )
         add_browser = self._header_action_button(
             "Open URL", "web-browser", self._on_add_browser
         )
@@ -421,6 +431,7 @@ class SlateWindow(Gtk.ApplicationWindow):
         add_terminal.set_sensitive(False)
         add_command.set_sensitive(False)
         resume_codex.set_sensitive(False)
+        resume_claude.set_sensitive(False)
         add_browser.set_sensitive(False)
         add_private_browser.set_sensitive(False)
         search.set_sensitive(False)
@@ -432,6 +443,7 @@ class SlateWindow(Gtk.ApplicationWindow):
         self.add_command_button = add_command
         self.extra_commands_button = command_menu
         self.resume_codex_button = resume_codex
+        self.resume_claude_button = resume_claude
         self.add_browser_button = add_browser
         self.add_private_browser_button = add_private_browser
         self.search_button = search
@@ -442,6 +454,7 @@ class SlateWindow(Gtk.ApplicationWindow):
         header.pack_start(add_terminal)
         header.pack_start(execute_group)
         header.pack_start(resume_codex)
+        header.pack_start(resume_claude)
         header.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         header.pack_start(add_browser)
         header.pack_start(add_private_browser)
@@ -1266,6 +1279,9 @@ class SlateWindow(Gtk.ApplicationWindow):
         # ufficiale; il pixbuf resta in cache invece di ricaricarlo a ogni riga.
         self.codex_icon = GdkPixbuf.Pixbuf.new_from_file_at_scale(
             str(Path(__file__).with_name("codex.svg")), 16, 16, True
+        )
+        self.claude_icon = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+            str(Path(__file__).with_name("claude.svg")), 16, 16, True
         )
         self.name_renderer = Gtk.CellRendererText()
         self.name_renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
@@ -2315,6 +2331,9 @@ class SlateWindow(Gtk.ApplicationWindow):
         if extra_commands_button is not None:
             extra_commands_button.set_sensitive(False)
         self.resume_codex_button.set_sensitive(False)
+        resume_claude_button = getattr(self, "resume_claude_button", None)
+        if resume_claude_button is not None:
+            resume_claude_button.set_sensitive(False)
         add_browser_button = getattr(self, "add_browser_button", None)
         if add_browser_button is not None:
             add_browser_button.set_sensitive(False)
@@ -2452,6 +2471,11 @@ class SlateWindow(Gtk.ApplicationWindow):
                     renderer.set_property("gicon", None)
                     renderer.set_property("icon-name", None)
                     renderer.set_property("pixbuf", self.codex_icon)
+                    return
+                if is_claude_launcher_command(initial_command):
+                    renderer.set_property("gicon", None)
+                    renderer.set_property("icon-name", None)
+                    renderer.set_property("pixbuf", self.claude_icon)
                     return
                 configured_icon = project.get("terminal_icons", {}).get(
                     terminal_name_value,
@@ -2693,6 +2717,9 @@ class SlateWindow(Gtk.ApplicationWindow):
         if extra_commands_button is not None:
             extra_commands_button.set_sensitive(True)
         self.resume_codex_button.set_sensitive(True)
+        resume_claude_button = getattr(self, "resume_claude_button", None)
+        if resume_claude_button is not None:
+            resume_claude_button.set_sensitive(True)
         add_browser_button = getattr(self, "add_browser_button", None)
         if add_browser_button is not None:
             add_browser_button.set_sensitive(True)
@@ -3650,7 +3677,7 @@ class SlateWindow(Gtk.ApplicationWindow):
             # 2026-10-08: F2 sincronizza la rinomina con Codex soltanto dopo
             # il successo di tmux e della configurazione locale.
             if send_codex_rename:
-                self.terminals.request_codex_rename(project_name, clean_name)
+                self.terminals.request_agent_rename(project_name, clean_name)
 
         pending.add(rename_key)
         self.terminals.rename(project_name, old_name, clean_name, renamed)
@@ -3881,6 +3908,11 @@ class SlateWindow(Gtk.ApplicationWindow):
         project = self._selected_project()
         if project is not None:
             self.browser_manager.open_page(project["name"], private=True)
+
+    def _on_resume_claude(self, _button: Gtk.Widget) -> None:
+        """Open Claude's project session picker with terminal bell notifications."""
+
+        self._create_terminal(_CLAUDE_RESUME_COMMAND, name_prefix="claude")
 
     def _on_resume_codex(self, _button: Gtk.Widget) -> None:
         """Open the Codex resume selector with native BEL notifications."""
