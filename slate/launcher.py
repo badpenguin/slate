@@ -9,6 +9,8 @@ import shutil
 import sys
 from collections.abc import Sequence
 
+from .profiles import parse_profile
+
 
 def _missing_gi_dependencies() -> list[str]:
     """Return unavailable Python bindings and typelibs without initializing GTK."""
@@ -104,9 +106,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Select detached, production-debug or isolated-agent startup."""
 
     arguments = list(sys.argv if argv is None else argv)
+    try:
+        validated_arguments, _profile = parse_profile(arguments)
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 2
     supported_options = {"--debug", "--agent-debug"}
     unsupported = [
-        argument for argument in arguments[1:] if argument not in supported_options
+        argument for argument in validated_arguments[1:] if argument not in supported_options
     ]
     if unsupported:
         # 2026-08-18: validate the current CLI before detach so every unknown
