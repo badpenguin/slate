@@ -624,7 +624,7 @@ class WindowActionTest(unittest.TestCase):
         owner.editor_workspace.handle_key.assert_not_called()
         owner.preview.get_visible.return_value = False
         owner.browser_manager.close_page.reset_mock()
-        for kind in ("terminal", "editor", "project"):
+        for kind in ("terminal", "project"):
             store.set_value(browser, SlateWindow.COL_KIND, kind)
             self.assertFalse(SlateWindow._on_key_press(owner, None, event))
         store.set_value(browser, SlateWindow.COL_KIND, "browser")
@@ -632,6 +632,41 @@ class WindowActionTest(unittest.TestCase):
             owner.get_focus.return_value = focus
             self.assertFalse(SlateWindow._on_key_press(owner, None, event))
         owner.browser_manager.close_page.assert_not_called()
+
+    def test_sidebar_ctrl_w_closes_selected_source_or_markdown_and_consumes_cancel(self) -> None:
+        """Column-one Ctrl+W targets the selected editor even when closing is cancelled."""
+
+        store = Gtk.TreeStore(str, str, str, str, bool, str, bool)
+        parent = store.append(None, ["repo", "project", "repo", "", False, "repo", False])
+        row = store.append(parent, ["page-profilo.php", "editor", "repo", "page-profilo.php", False, "file", False])
+        tree = Gtk.TreeView(model=store)
+        tree.expand_row(store.get_path(parent), False)
+        tree.get_selection().select_iter(row)
+        workspace = Gtk.Box()
+        workspace.request_close_reference = MagicMock()
+        workspace.handle_key = MagicMock(return_value=False)
+        owner = SimpleNamespace(
+            project_tree=tree, get_focus=MagicMock(return_value=tree),
+            panel=SimpleNamespace(message=Gtk.TextView()), project_search=MagicMock(),
+            preview=MagicMock(), browser_manager=MagicMock(), editor_workspace=workspace,
+            COL_KIND=SlateWindow.COL_KIND, COL_PROJECT=SlateWindow.COL_PROJECT, COL_ITEM=SlateWindow.COL_ITEM,
+        )
+        owner.project_search.get_visible.return_value = False
+        event = SimpleNamespace(keyval=Gdk.KEY_w, state=Gdk.ModifierType.CONTROL_MASK)
+        for path in ("page-profilo.php", "README.md"):
+            for covered in (False, True):
+                for closed in (False, True):
+                    with self.subTest(path=path, preview=covered, closed=closed):
+                        store.set_value(row, SlateWindow.COL_ITEM, path)
+                        owner.preview.get_visible.return_value = covered
+                        workspace.request_close_reference.reset_mock()
+                        workspace.request_close_reference.return_value = closed
+                        self.assertTrue(SlateWindow._on_key_press(owner, None, event))
+                        workspace.request_close_reference.assert_called_once_with(("repo", path))
+        owner.preview.handle_key.assert_not_called()
+        owner.browser_manager.handle_key.assert_not_called()
+        owner.browser_manager.close_page.assert_not_called()
+        workspace.handle_key.assert_not_called()
 
     def test_ctrl_shift_f_precedes_contextual_editor_shortcuts(self) -> None:
         """Global project search consumes its accelerator before child managers."""
