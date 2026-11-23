@@ -3408,6 +3408,12 @@ class SlateWindow(Gtk.ApplicationWindow):
             if identity is not None and identity[0] == "browser":
                 self.browser_manager.close_page((identity[1], identity[2]))
                 return True
+            # 2026-11-22: Ctrl+W sulla riga editor chiude quel riferimento,
+            # anche se la vista centrale è coperta. Consumare pure l'annullamento
+            # del salvataggio impedisce di chiudere un'altra vista sottostante.
+            if identity is not None and identity[0] == "editor":
+                self.editor_workspace.request_close_reference((identity[1], identity[2]))
+                return True
         if event.keyval == Gdk.KEY_F2 and modifiers == Gdk.ModifierType(0):
             # F2 riguarda la scheda terminale selezionata: gli handler delle
             # viste contestuali non devono intercettarlo prima della rinomina.
