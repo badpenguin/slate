@@ -348,6 +348,7 @@ class SlateWindow(Gtk.ApplicationWindow):
             self.search_available,
             bool(settings["terminal"]["status_bar"]),
             on_open_file=self._open_terminal_file,
+            background_color=settings["terminal"].get("background_color"),
         )
         self.connect("notify::is-active", self._on_window_activity_changed)
         self.editor_workspace.restore(
@@ -568,6 +569,7 @@ class SlateWindow(Gtk.ApplicationWindow):
 
             self._update_extra_commands_setting,
             on_editor_appearance_change=self._update_editor_appearance,
+            on_terminal_background_change=self._update_terminal_background,
         )
         dialog.show_all()
 
@@ -828,6 +830,13 @@ class SlateWindow(Gtk.ApplicationWindow):
             return
         editor.update(appearance)
         self.editor_workspace.set_appearance(appearance)
+        self.config.save()
+
+    def _update_terminal_background(self, color: str | None) -> None:
+        """Persist the global terminal background and update existing VTE widgets."""
+
+        self.config.data["settings"]["terminal"]["background_color"] = color
+        self.terminals.set_background_color(color)
         self.config.save()
 
     def _update_tmux_status_setting(self, enabled: bool) -> None:
