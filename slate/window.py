@@ -52,6 +52,7 @@ from .scm.git import GitSCM
 from .scm.hg import MercurialSCM
 from .search import DefinitionSearch, ProjectSearch, SearchCompletion, SearchResult
 from .settings import SettingsDialog
+from .terminal_links import resolve_terminal_reference
 from .terminals import (
     OrphanSession,
     PaneInfo,
@@ -346,6 +347,7 @@ class SlateWindow(Gtk.ApplicationWindow):
             self._show_project_search,
             self.search_available,
             bool(settings["terminal"]["status_bar"]),
+            on_open_file=self._open_terminal_file,
         )
         self.connect("notify::is-active", self._on_window_activity_changed)
         self.editor_workspace.restore(
@@ -622,6 +624,27 @@ class SlateWindow(Gtk.ApplicationWindow):
             if found is not None:
                 _repository, status = found
         presentation.configure_base(scm, relative, status.state if status else None, status.source_path if status else None)
+
+    def _open_terminal_file(self, project_name: str, root: str, relative: str, line: int) -> None:
+        """Open a clicked terminal reference in its project and navigate to its source line."""
+
+        project = self.config.find_project(project_name)
+        if project is None:
+            return
+        # 2026-11-23: ricontrollare root e symlink dopo il menu: il file può
+        # essere stato sostituito e la selezione corrente può essere un altro progetto.
+        reference = resolve_terminal_reference(project["path"], f"{relative}:{line}")
+        if reference is None or reference[0] != root:
+            return
+        if self.active_project_name != project_name:
+            self._activate(project, project.get("last_terminal") or "", show_terminal=False)
+        document = self._open_experimental_file(reference[1], focus=True)
+        if document is not None:
+            # 2026-11-23: un riferimento sorgente richiede Editor, non la
+            # modalità diff precedente o il default scelto al caricamento.
+            document.experimental.set_mode("code")
+            document.experimental.focus_view()
+            document.goto_line_number(line)
 
     def _open_experimental_file(self, relative_path: str, status: FileStatus | None = None,
                                 focus: bool = False) -> EditorDocument | None:
