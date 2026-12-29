@@ -239,6 +239,13 @@ Codex, Claude Code, and custom-command terminals use their existing shell histor
 A terminal can be renamed with **Rename** or `F2`. When Codex or Claude Code is running in that
 terminal, SLATE also submits `/rename NAME` to rename its conversation.
 
+File references such as `public/file.php:171` open in the internal editor at that line with a plain left click.
+
+Right-clicking a reference also offers **Open file**.
+
+Links are resolved inside the terminal's project; references outside it, including external symbolic links, are blocked.
+
+
 ### Shortcuts
 
 | Action                  | Shortcuts                         |
