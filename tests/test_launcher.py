@@ -74,6 +74,49 @@ class DetachedLauncherTest(unittest.TestCase):
         run.assert_called_once_with(["slate", "--agent-debug"])
         detach.assert_not_called()
 
+    def test_help_exits_before_startup(self) -> None:
+        """Check that both help flags describe all options without starting SLATE."""
+
+        for flag in ("-h", "--help"):
+            with (
+                self.subTest(flag=flag),
+                patch("sys.stdout", new_callable=io.StringIO) as output,
+                patch.object(launcher, "_preflight_application") as preflight,
+                patch.object(launcher, "_detach") as detach,
+                patch.object(launcher, "_run_application") as run,
+            ):
+                self.assertEqual(launcher.main(["slate", flag]), 0)
+                for option in ("Usage: slate", "-h", "--help", "--profile", "--debug", "--agent-debug", "--disable-gpu"):
+                    self.assertIn(option, output.getvalue())
+                preflight.assert_not_called()
+                detach.assert_not_called()
+                run.assert_not_called()
+
+    def test_disable_gpu_before_startup(self) -> None:
+        """Check WebKit settings and forwarded arguments in each launch mode."""
+
+        def check_environment(arguments: list[str]) -> int:
+            """Inspect the environment at the simulated startup boundary."""
+            self.assertEqual(os.environ["WEBKIT_DISABLE_DMABUF_RENDERER"], "1")
+            self.assertEqual(os.environ["WEBKIT_DISABLE_COMPOSITING_MODE"], "1")
+            return 0
+
+        for flags, target, expected in (
+            ([], "_detach", []),
+            (["--debug", "--profile", "demo"], "_run_application", ["--profile", "demo"]),
+            (["--agent-debug"], "_run_application", ["--agent-debug"]),
+        ):
+            with (
+                self.subTest(flags=flags),
+                patch.dict(os.environ, WEBKIT_DISABLE_DMABUF_RENDERER="0", WEBKIT_DISABLE_COMPOSITING_MODE="0"),
+                patch.object(launcher, "_preflight_application", return_value=True),
+                patch.object(launcher, "_detach", side_effect=check_environment) as detach,
+                patch.object(launcher, "_run_application", side_effect=check_environment) as run,
+            ):
+                self.assertEqual(launcher.main(["slate", "--disable-gpu", *flags]), 0)
+                startup = detach if target == "_detach" else run
+                startup.assert_called_once_with(["slate", *expected])
+
     def test_unknown_option_fails_generically_before_detaching(self) -> None:
         """Every unsupported option fails visibly without reaching GTK or fork."""
 
