@@ -207,6 +207,7 @@ class SettingsDialog(Gtk.Dialog):
         on_status_bar_change: Callable[[bool], None],
         on_commands_change: Callable[[list[dict[str, str]]], None],
         *,
+        on_terminal_background_change: Callable[[str | None], None] | None = None,
         on_editor_appearance_change: Callable[[dict], None] | None = None,
     ) -> None:
         """Build the categorized global presentation preferences."""
@@ -221,6 +222,7 @@ class SettingsDialog(Gtk.Dialog):
         )
         self.on_change = on_change
         self.on_close_to_tray_change = on_close_to_tray_change
+        self.on_terminal_background_change = on_terminal_background_change
         self.on_status_bar_change = on_status_bar_change
         self.on_commands_change = on_commands_change
         self.on_editor_appearance_change = on_editor_appearance_change
@@ -259,7 +261,7 @@ class SettingsDialog(Gtk.Dialog):
             "Editor",
         )
         stack.add_titled(
-            self._build_terminal_page(bool(values["terminal"]["status_bar"])),
+            self._build_terminal_page(values["terminal"]),
             "terminal",
             "Terminal",
         )
@@ -524,11 +526,27 @@ class SettingsDialog(Gtk.Dialog):
         self._sync_editor_appearance_controls()
         self._publish_editor_appearance()
 
-    def _build_terminal_page(self, status_bar: bool) -> Gtk.Widget:
-        """Create the terminal page containing only the tmux status switch."""
+    def _build_terminal_page(self, settings: dict) -> Gtk.Widget:
+        """Build terminal appearance and tmux controls."""
 
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         page.get_style_context().add_class("settings-page")
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        row.pack_start(Gtk.Label(label="Background color", xalign=0), True, True, 0)
+        self.terminal_background = Gtk.ColorButton()
+        self.terminal_background.set_title("Terminal background color")
+        self.terminal_background_reset = Gtk.Button(label="Reset")
+        color = settings.get("background_color")
+        rgba = Gdk.RGBA()
+        rgba.parse(color or "#000000")
+        self.terminal_background.set_rgba(rgba)
+        self.terminal_background_reset.set_sensitive(color is not None)
+        self.terminal_background.connect("color-set", self._on_terminal_background)
+        self.terminal_background_reset.connect("clicked", self._on_terminal_background)
+        row.pack_start(self.terminal_background, False, False, 0)
+        row.pack_start(self.terminal_background_reset, False, False, 0)
+        page.pack_start(row, False, False, 0)
+
         title = Gtk.Label(label="tmux")
         title.set_xalign(0)
         title.get_style_context().add_class("settings-page-title")
@@ -536,7 +554,7 @@ class SettingsDialog(Gtk.Dialog):
         label = Gtk.Label(label="Status bar")
         label.set_xalign(0)
         self.status_bar_switch = Gtk.Switch()
-        self.status_bar_switch.set_active(status_bar)
+        self.status_bar_switch.set_active(bool(settings["status_bar"]))
         self.status_bar_switch.set_tooltip_text("Show the tmux status bar")
         self.status_bar_switch.connect(
             "notify::active", self._on_status_bar_changed
@@ -546,6 +564,20 @@ class SettingsDialog(Gtk.Dialog):
         page.pack_start(title, False, False, 0)
         page.pack_start(row, False, False, 0)
         return page
+
+    def _on_terminal_background(self, button: Gtk.Button) -> None:
+        """Publish a solid RGB selection or clear the override on reset."""
+
+        if button is self.terminal_background_reset:
+            color = None
+            self.terminal_background.set_rgba(Gdk.RGBA(0, 0, 0, 1))
+        else:
+            rgba = self.terminal_background.get_rgba()
+            color = "#{:02x}{:02x}{:02x}".format(
+                round(rgba.red * 255), round(rgba.green * 255), round(rgba.blue * 255))
+        self.terminal_background_reset.set_sensitive(color is not None)
+        if self.on_terminal_background_change:
+            self.on_terminal_background_change(color)
 
     def _build_commands_page(self) -> Gtk.Widget:
         """Create the ordered editor for global extra terminal commands."""
