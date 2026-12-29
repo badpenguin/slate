@@ -32,6 +32,7 @@ class SettingsDialogTest(unittest.TestCase):
 
         self.changes: list[tuple[str, int]] = []
         self.close_to_tray_changes: list[bool] = []
+        self.background_changes = []
         self.status_changes: list[bool] = []
         self.command_changes: list[list[dict[str, str]]] = []
         self.editor_appearance_changes = []
@@ -59,8 +60,25 @@ class SettingsDialogTest(unittest.TestCase):
             self._record_status_change,
 
             self._record_command_change,
+            on_terminal_background_change=self.background_changes.append,
             on_editor_appearance_change=self._record_editor_appearance_change,
         )
+
+    def test_terminal_background_and_reset(self) -> None:
+        """Publish the selected color and restore the default without toggling tmux."""
+
+        from gi.repository import Gdk
+        reset = self.dialog.terminal_background_reset
+        self.assertFalse(reset.get_sensitive())
+        color = Gdk.RGBA()
+        color.parse("#123abc")
+        self.dialog.terminal_background.set_rgba(color)
+        self.dialog.terminal_background.emit("color-set")
+        self.assertTrue(reset.get_sensitive())
+        reset.clicked()
+        self.assertFalse(reset.get_sensitive())
+        self.assertEqual(self.background_changes, ["#123abc", None])
+        self.assertEqual(self.status_changes, [])
 
     def tearDown(self) -> None:
         """Destroy GTK windows created by each test."""
