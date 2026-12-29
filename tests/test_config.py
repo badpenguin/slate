@@ -391,6 +391,17 @@ class ConfigStoreTest(unittest.TestCase):
             self.assertEqual(editor, {"font_size": 17, "font_family": "monospace", "style_scheme": "", "text_color": None,
                                       "diff_added_color": None, "diff_removed_color": None})
 
+    def test_terminal_background_round_trip(self) -> None:
+        """Keep valid RGB values while rejecting malformed or cleared overrides."""
+
+        with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+            path = Path(directory) / "config.json"
+            for value, expected in (("#10ABcd", "#10abcd"), ("invalid", None), (None, None)):
+                store = ConfigStore(path)
+                store.data["settings"]["terminal"]["background_color"] = value
+                store.save()
+                self.assertEqual(ConfigStore(path).data["settings"]["terminal"]["background_color"], expected)
+
     def test_obsolete_external_editor_settings_are_dropped_on_save(self) -> None:
         """Old external-editor preferences disappear without losing active settings."""
 
