@@ -243,6 +243,13 @@ impostazioni di history già previste dalla loro shell.
 Un terminale può essere rinominato con **Rename** o `F2`. Quando nel terminale
 è attivo Codex o Claude Code, SLATE invia anche `/rename NOME` per rinominare la conversazione.
 
+I riferimenti come `public/file.php:171` si aprono nell'editor interno alla riga indicata con un semplice clic sinistro.
+
+Il menu del tasto destro sul riferimento offre anche **Open file**.
+
+I link vengono risolti nel progetto del terminale; i riferimenti esterni, inclusi i link simbolici verso l'esterno, sono bloccati.
+
+
 ### Scorciatoie
 
 | Azione                   | Scorciatoie                            |
