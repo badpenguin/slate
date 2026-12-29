@@ -188,6 +188,7 @@ class TerminalHelpersTest(unittest.TestCase):
         manager.on_project_search = MagicMock()
         terminal = MagicMock()
         terminal.get_has_selection.return_value = True
+        open_file_item = MagicMock()
         copy_item = MagicMock()
         copy_link_item = MagicMock()
         paste_item = MagicMock()
@@ -197,7 +198,7 @@ class TerminalHelpersTest(unittest.TestCase):
         with patch.object(
             TerminalManager,
             "_terminal_menu_item",
-            side_effect=(copy_item, copy_link_item, paste_item, search_item),
+            side_effect=(open_file_item, copy_item, copy_link_item, paste_item, search_item),
         ) as item_factory:
             with patch("slate.terminals.Gtk.Menu", return_value=menu):
                 with patch(
@@ -207,7 +208,7 @@ class TerminalHelpersTest(unittest.TestCase):
                     manager._show_terminal_menu(terminal, None)
 
         self.assertEqual(
-            item_factory.call_args_list[3].args,
+            item_factory.call_args_list[4].args,
             (
                 "Project Search",
                 "edit-find",
@@ -220,7 +221,7 @@ class TerminalHelpersTest(unittest.TestCase):
         copy_link_item.set_sensitive.assert_called_once_with(False)
         self.assertEqual(
             [call.args[0] for call in menu.append.call_args_list],
-            [copy_item, copy_link_item, paste_item, separator, search_item],
+            [open_file_item, copy_item, copy_link_item, paste_item, separator, search_item],
         )
         manager._on_project_search_from_terminal_menu(search_item)
         manager.on_project_search.assert_called_once_with()
