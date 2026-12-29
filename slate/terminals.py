@@ -172,6 +172,7 @@ class TerminalManager:
         project_search_available: bool,
         status_bar_enabled: bool,
         on_open_file: Callable[[str, str, str, int], None] | None = None,
+        background_color: str | None = None,
     ) -> None:
         """Bind terminal lifecycle to a stack without starting background work."""
 
@@ -191,6 +192,7 @@ class TerminalManager:
         self.on_project_search = on_project_search
         self.project_search_available = project_search_available
         self.status_bar_enabled = status_bar_enabled
+        self.background_color = background_color
         self.on_open_file = on_open_file
         self.terminals: dict[str, Vte.Terminal] = {}
         self.sessions: dict[str, str] = {}
@@ -224,6 +226,11 @@ class TerminalManager:
         if key in self.terminals:
             return self.terminals[key]
         terminal = Vte.Terminal()
+        # 2026-12-29: conserviamo lo sfondo originale di ogni VTE per poterlo
+        # ripristinare senza azzerare anche primo piano e palette ANSI.
+        terminal.slate_default_background = terminal.get_color_background_for_draw()
+        if self.background_color:
+            self._apply_background(terminal)
         terminal.set_scrollback_lines(10000)
         terminal.set_mouse_autohide(True)
         # 2026-08-17: VTE espone automaticamente gli hyperlink OSC 8, mentre
@@ -1384,6 +1391,22 @@ class TerminalManager:
                 argv.append(";")
             argv.extend(command)
         return argv
+
+    def _apply_background(self, terminal: Vte.Terminal) -> None:
+        """Apply the configured RGB color or restore this widget's original background."""
+
+        color = terminal.slate_default_background
+        if self.background_color:
+            color = Gdk.RGBA()
+            color.parse(self.background_color)
+        terminal.set_color_background(color)
+
+    def set_background_color(self, color: str | None) -> None:
+        """Update loaded terminals and retain the choice for lazy terminal creation."""
+
+        self.background_color = color
+        for terminal in self.terminals.values():
+            self._apply_background(terminal)
 
     def set_status_bar_enabled(self, enabled: bool) -> None:
         """Apply one status-bar preference without recreating terminal sessions."""
