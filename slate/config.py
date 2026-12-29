@@ -67,7 +67,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "revisions": {"font_size": 10},
         "files": {"font_size": 10},
         "editor": {"font_size": 10, **EDITOR_APPEARANCE_DEFAULTS},
-        "terminal": {"status_bar": False},
+        "terminal": {"status_bar": False, "background_color": None},
         "commands": {"items": []},
     },
     "editor": {"tabs": [], "active_tab": None},
@@ -278,7 +278,7 @@ class ConfigStore:
             # importata: gVim è stato rimosso e il prossimo salvataggio ne elimina
             # le preferenze obsolete senza modificare le impostazioni in uso.
             raw_terminal = raw_settings.get("terminal", {})
-            # 2026-08-17: tmux status visibility is the sole terminal display
+            # 2026-08-17: tmux status visibility is the server-wide display
             # preference and remains global because the server owns one bar.
             if isinstance(raw_terminal, dict) and isinstance(
                 raw_terminal.get("status_bar"), bool
@@ -286,6 +286,10 @@ class ConfigStore:
                 data["settings"]["terminal"]["status_bar"] = raw_terminal[
                     "status_bar"
                 ]
+            if isinstance(raw_terminal, dict):
+                color = raw_terminal.get("background_color")
+                if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                    data["settings"]["terminal"]["background_color"] = color.lower()
             raw_commands = raw_settings.get("commands", {})
             if isinstance(raw_commands, dict):
                 data["settings"]["commands"]["items"] = _normalize_extra_commands(
