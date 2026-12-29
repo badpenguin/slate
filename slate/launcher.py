@@ -106,12 +106,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Select detached, production-debug or isolated-agent startup."""
 
     arguments = list(sys.argv if argv is None else argv)
+    # L'aiuto deve funzionare anche senza GTK o tmux installati.
+    if "-h" in arguments[1:] or "--help" in arguments[1:]:
+        print(
+            f"Usage: {os.path.basename(arguments[0])} [--disable-gpu] ([--profile NAME] [--debug] | --agent-debug) | -h | --help\n"
+            "\nSLATE runs in the background by default.\n\n"
+            "  -h, --help      Show this help and exit.\n"
+            "  --profile NAME  Use a named profile with separate settings and sessions.\n"
+            "  --disable-gpu   Disable WebKit DMA-BUF rendering and accelerated compositing.\n"
+            "  --debug         Run in the foreground with diagnostics on the console.\n"
+            "  --agent-debug   Run in the foreground in an isolated environment.\n"
+            "                  Cannot be combined with --profile or --debug."
+        )
+        return 0
+
     try:
         validated_arguments, _profile = parse_profile(arguments)
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 2
-    supported_options = {"--debug", "--agent-debug"}
+    supported_options = {"--debug", "--agent-debug", "--disable-gpu"}
     unsupported = [
         argument for argument in validated_arguments[1:] if argument not in supported_options
     ]
@@ -120,9 +134,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         # option gets the same visible error without historical aliases.
         print(f"Unsupported option: {unsupported[0]!r}", file=sys.stderr)
         return 2
-    if supported_options.issubset(arguments):
+    if "--debug" in arguments and "--agent-debug" in arguments:
         print("The --debug and --agent-debug options are incompatible.", file=sys.stderr)
         return 2
+    if "--disable-gpu" in arguments:
+        # 2026-12-29: WebKit può abortire già alla creazione del contesto EGL.
+        # Configuriamo il renderer prima di importare la GUI in ogni modalità.
+        os.environ["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+        os.environ["WEBKIT_DISABLE_COMPOSITING_MODE"] = "1"
+        arguments = [arg for arg in arguments if arg != "--disable-gpu"]
     if "--agent-debug" in arguments:
         return _run_application(arguments)
     if "--debug" in arguments:
