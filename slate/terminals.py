@@ -20,6 +20,7 @@ gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
 
 from .processes import AsyncCommand, CommandResult, run_async
+from .terminal_links import TERMINAL_FILE_PATTERN, resolve_terminal_reference
 
 
 SHELL_COMMANDS = {"bash", "zsh", "fish", "sh", "dash"}
@@ -170,6 +171,7 @@ class TerminalManager:
         on_project_search: Callable[[], None],
         project_search_available: bool,
         status_bar_enabled: bool,
+        on_open_file: Callable[[str, str, str, int], None] | None = None,
     ) -> None:
         """Bind terminal lifecycle to a stack without starting background work."""
 
@@ -189,6 +191,7 @@ class TerminalManager:
         self.on_project_search = on_project_search
         self.project_search_available = project_search_available
         self.status_bar_enabled = status_bar_enabled
+        self.on_open_file = on_open_file
         self.terminals: dict[str, Vte.Terminal] = {}
         self.sessions: dict[str, str] = {}
         self.initial_commands: dict[str, str] = {}
@@ -205,6 +208,7 @@ class TerminalManager:
         self.server_configuring = False
         self.server_configuration_dirty = False
         self.url_regex: Vte.Regex | None = None
+        self.file_regex: Vte.Regex | None = None
 
     def add(
         self,
@@ -233,11 +237,16 @@ class TerminalManager:
             )
         url_match_tag = terminal.match_add_regex(self.url_regex, 0)
         terminal.match_set_cursor_name(url_match_tag, "pointer")
+        if getattr(self, "file_regex", None) is None:
+            self.file_regex = Vte.Regex.new_for_match(TERMINAL_FILE_PATTERN, -1, _PCRE2_MULTILINE)
+        file_match_tag = terminal.match_add_regex(self.file_regex, 0)
+        terminal.match_set_cursor_name(file_match_tag, "pointer")
+        project_context = (project["name"], project["path"])
         # 2026-08-16: Vte non installa automaticamente le scorciatoie clipboard
         # di un emulatore completo; SLATE deve collegarle su ogni terminale.
         terminal.connect("key-press-event", self._on_terminal_key_press)
-        terminal.connect("button-press-event", self._on_terminal_button_press)
-        terminal.connect("popup-menu", self._on_terminal_popup_menu)
+        terminal.connect("button-press-event", self._on_terminal_button_press, project_context)
+        terminal.connect("popup-menu", self._on_terminal_popup_menu, project_context)
         terminal.connect("child-exited", self._on_terminal_child_exited)
         # 2026-08-16: il BEL e il successivo focus sono segnali terminale
         # affidabili anche attraverso tmux e non richiedono di analizzare il
@@ -421,9 +430,10 @@ class TerminalManager:
         return False
 
     def _on_terminal_button_press(
-        self, terminal: Vte.Terminal, event: Gdk.EventButton
+        self, terminal: Vte.Terminal, event: Gdk.EventButton,
+        project: tuple[str, str] | None = None,
     ) -> bool:
-        """Open an explicit terminal URL or the clipboard menu."""
+        """Open an explicit URL or project file, or show contextual terminal actions."""
 
         if event.button == 1:
             uri = TerminalManager._terminal_uri_at_event(terminal, event)
@@ -436,10 +446,15 @@ class TerminalManager:
                     uri,
                 )
                 return True
+            reference = TerminalManager._terminal_file_at_event(terminal, event, project)
+            callback = getattr(self, "on_open_file", None)
+            if reference is not None and callback is not None:
+                callback(*reference)
+                return True
 
         if event.button != 3:
             return False
-        self._show_terminal_menu(terminal, event)
+        self._show_terminal_menu(terminal, event, project)
         return True
 
     @staticmethod
@@ -459,6 +474,26 @@ class TerminalManager:
         clean_uri = uri.rstrip(".,;:!?)]}")
         return clean_uri if GLib.uri_parse_scheme(clean_uri) in {"http", "https"} else None
 
+    @staticmethod
+    def _terminal_file_at_event(terminal: Vte.Terminal, event: Gdk.EventButton,
+                                project: tuple[str, str] | None) -> tuple[str, str, str, int] | None:
+        """Resolve the hovered VTE match against the terminal's originating project."""
+
+        if project is None:
+            return None
+        matched, _tag = terminal.match_check_event(event)
+        if not isinstance(matched, str):
+            return None
+        reference = resolve_terminal_reference(project[1], matched)
+        return (project[0], *reference) if reference is not None else None
+
+    def _open_terminal_file_from_menu(self, _item: Gtk.MenuItem,
+                                     reference: tuple[str, str, str, int] | None) -> None:
+        """Open only the validated file captured when the context menu was created."""
+
+        if reference is not None and self.on_open_file is not None:
+            self.on_open_file(*reference)
+
     def _on_terminal_uri_opened(
         self, _source: object, result: Gio.AsyncResult, uri: str
     ) -> None:
@@ -469,16 +504,18 @@ class TerminalManager:
         except GLib.Error as error:
             self.on_error(f"Unable to open {uri}: {error}")
 
-    def _on_terminal_popup_menu(self, terminal: Vte.Terminal) -> bool:
+    def _on_terminal_popup_menu(self, terminal: Vte.Terminal,
+                                project: tuple[str, str] | None = None) -> bool:
         """Open terminal clipboard actions from Menu or Shift+F10."""
 
-        self._show_terminal_menu(terminal, None)
+        self._show_terminal_menu(terminal, None, project)
         return True
 
     def _show_terminal_menu(
-        self, terminal: Vte.Terminal, event: Gdk.EventButton | None
+        self, terminal: Vte.Terminal, event: Gdk.EventButton | None,
+        project: tuple[str, str] | None = None,
     ) -> None:
-        """Build terminal clipboard and project-search contextual actions."""
+        """Build clipboard, hovered-file and project-search contextual actions."""
 
         menu = Gtk.Menu()
         uri = (
@@ -486,6 +523,14 @@ class TerminalManager:
             if event is not None
             else None
         )
+        reference = (TerminalManager._terminal_file_at_event(terminal, event, project)
+                     if event is not None and uri is None else None)
+        open_file_item = self._terminal_menu_item(
+            "Open file", "document-open", 0, Gdk.ModifierType(0), "Open the project file at the indicated line",
+        )
+        open_file_item.set_sensitive(reference is not None and getattr(self, "on_open_file", None) is not None)
+        open_file_item.connect("activate", self._open_terminal_file_from_menu, reference)
+        menu.append(open_file_item)
         copy_item = self._terminal_menu_item(
             "Copy",
             "edit-copy",
