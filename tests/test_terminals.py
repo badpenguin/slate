@@ -571,6 +571,19 @@ class TerminalHelpersTest(unittest.TestCase):
         self.assertEqual(captured[0][0].agent_display, "Codex")
         self.assertFalse(captured[0][0].active)
 
+    def test_background_updates_all_terminals_and_restores_original_colors(self) -> None:
+        """Change only the background and restore each original without touching ANSI colors."""
+
+        manager = TerminalManager.__new__(TerminalManager)
+        manager.terminals = {"first": MagicMock(), "second": MagicMock()}
+        manager.set_background_color("#123abc")
+        manager.set_background_color(None)
+        for terminal in manager.terminals.values():
+            selected, restored = terminal.set_color_background.call_args_list
+            self.assertEqual(selected.args[0].to_string(), "rgb(18,58,188)")
+            self.assertIs(restored.args[0], terminal.slate_default_background)
+            terminal.set_default_colors.assert_not_called()
+
     def test_status_bar_setting_applies_to_existing_sessions(self) -> None:
         """Changing the preference updates tmux without rebuilding terminals."""
 
@@ -687,6 +700,8 @@ class TerminalHelpersTest(unittest.TestCase):
         # A new selection takes the normal add path and receives the launcher
         # from project config again; it cannot return the failed widget early.
         owner.url_regex = MagicMock()
+        owner.background_color = "#123abc"
+        owner._apply_background = TerminalManager._apply_background.__get__(owner)
         owner._on_terminal_key_press = owner._on_terminal_button_press = MagicMock()
         owner._on_terminal_popup_menu = owner._on_terminal_child_exited = MagicMock()
         owner._on_terminal_bell = owner._on_terminal_focus_in = MagicMock()
@@ -696,6 +711,7 @@ class TerminalHelpersTest(unittest.TestCase):
                 "slate.terminals.run_async", return_value=MagicMock()) as run:
             replacement = TerminalManager.add(owner, {"name": "repo", "path": "/tmp"}, "main", initial_command="codex resume")
         self.assertIsNot(replacement, terminal)
+        self.assertEqual(replacement.set_color_background.call_args.args[0].to_string(), "rgb(18,58,188)")
         factory.assert_called_once_with()
         self.assertIs(owner.terminals["repo/main"], replacement)
         self.assertEqual(run.call_args.args[0], ["tmux", "-L", "test", "has-session", "-t", "=repo--main"])
