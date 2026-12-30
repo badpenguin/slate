@@ -47,7 +47,7 @@ Run the following commands inside the Ubuntu terminal, not in PowerShell:
 ```console
 sudo apt update
 sudo apt install git gir1.2-gtk-3.0 gir1.2-gtksource-4 \
-    gir1.2-vte-2.91 gir1.2-webkit2-4.1 python3 python3-gi tmux
+    gir1.2-vte-2.91 gir1.2-webkit2-4.1 python3 python3-cmarkgfm python3-gi tmux
 ```
 
 Optional integrations can be installed with:
@@ -80,7 +80,43 @@ for the best performance. Prefer paths such as `~/projects/example` over
 See the
 [WSL filesystem guidance](https://learn.microsoft.com/windows/wsl/filesystems).
 
-## Windows integration work
+Closing SLATE leaves tmux sessions running inside WSL.
+
+A full Windows shutdown or an explicit `wsl --shutdown` ends those sessions.
+
+
+## Porting and compatibility guide for contributors
+
+
+### Current compatibility
+
+WSLg displays the Linux application on the Windows desktop. A native Windows build would run under Windows Python.
+
+The table describes source requirements. Neither route has been validated by the author.
+
+| Area                   | WSL 2 with WSLg                           | Native Windows                                           |
+|------------------------|-------------------------------------------|----------------------------------------------------------|
+| Startup and locking    | Test the Linux launcher and lock.         | Blocked by Unix process and lock APIs.                   |
+| Terminal sessions      | Test VTE and tmux inside Ubuntu.          | Requires a compatible terminal and session backend.      |
+| Browser and previews   | Test Linux WebKitGTK and graphics.        | WebKitGTK 4.1 is required and unverified.                |
+| Editor and files       | Test Linux paths and mounted drives.      | Linux descriptor paths block the current save routine.   |
+| Git and Mercurial      | Test Linux tools in each filesystem.      | Check path handling, credentials and process execution.  |
+
+
+### Platform-specific dependencies
+
+For WSL, install the packages above in the same distribution that runs SLATE.
+
+Check Python 3.11 or newer, `cmarkgfm`, PyGObject, GTK 3, GtkSourceView 4, VTE 2.91, WebKitGTK 4.1 and tmux.
+
+For native development, first establish which typelibs can load in one Windows Python environment.
+
+Check [launcher.py](slate/launcher.py) and [main.py](slate/main.py) for separate startup checks.
+
+WebKit also powers HTML and Markdown rendering in [preview.py](slate/preview.py) and [editor_render.py](slate/editor_render.py).
+
+
+### Hardcoded paths and external commands
 
 The Linux behavior should remain the default. Any optional WSL-specific changes
 should be isolated behind explicit platform detection and preserve SLATE's
@@ -97,18 +133,85 @@ existing security and tmux invariants.
 - Treat `/mnt/*` file monitoring as a compatibility case: manual **Scan** must
   remain available when cross-filesystem events are delayed or lost.
 
-## Validation checklist
+For native Windows, review `/bin/false` in [repository_verify.py](slate/repository_verify.py) before enabling remote checks.
 
-Because this procedure is untested by the author, a Windows contribution should
-verify at least:
+Preserve non-interactive operation even when no credential helper is available.
 
-- startup from an Ubuntu shell and from a PowerShell `wsl` invocation;
-- GTK clipboard integration and `Ctrl+C` delivery to the terminal process;
-- creation, reconnection, rename, and removal of tmux terminals;
-- WebKitGTK normal and incognito pages;
-- Git and Mercurial monitoring in both `~/projects` and `/mnt/c`;
-- file opening behavior for Linux and Windows applications;
-- clean recovery after closing SLATE, suspending Windows, and restarting WSL.
 
-Closing SLATE should leave its tmux sessions running. They cannot survive a full
-Windows shutdown or an explicit `wsl --shutdown`.
+### Required source changes for native Windows
+
+- [launcher.py](slate/launcher.py) uses `os.fork()` twice. Define foreground and detached launch behavior separately.
+- [instance.py](slate/instance.py) uses `fcntl.flock`, Unix ownership and `os.getuid()`.
+  Provide a per-user, per-profile lock that releases on process exit.
+- [terminals.py](slate/terminals.py) expects VTE, dedicated tmux sessions, `/dev/` TTY names and Unix `ps` fields.
+  Document how a proposed backend preserves reconnection, foreground process checks and Ctrl+C before changing it.
+- [watcher.py](slate/watcher.py) uses Gio monitors. Test rename events, drive letters and case handling before replacing any code.
+
+
+### Security requirements
+
+[anchored_save.py](slate/anchored_save.py) saves through `/proc/self/fd/<fd>/<name>` after opening the parent directory.
+
+A native implementation must keep file operations bound to the verified directory across renames and junction changes.
+
+Preserve atomic saves, external-change checks and confirmation before destructive actions.
+
+Review descriptor-relative operations in `bounded_read_worker.py` and `flat_delete_worker.py` together with saving.
+
+Use a disposable project to verify that symlinks and junctions cannot redirect writes or deletions outside the root.
+
+Keep the existing read-only Files preview exception separate from editor and terminal access.
+
+
+### Packaging considerations
+
+Test from a source checkout first, then repeat the same operations from the installed package in an unrelated working directory.
+
+Keep CSS, SVG icons and the `styles/` directory beside the Python modules as declared in [pyproject.toml](pyproject.toml).
+
+Include the GTK resources, schemas and GI typelibs needed by the selected runtime.
+
+SLATE uses `sys.executable` as a Python interpreter in several places.
+
+| Entry point                       | What to exercise in the package                        |
+|-----------------------------------|--------------------------------------------------------|
+| `slate/bounded_read.py`           | Open a file through the bounded read worker.           |
+| `slate/experimental_editor.py`    | Compute a diff with the editor worker.                 |
+| `slate/project_files.py`          | Delete a disposable flat directory after confirmation. |
+| `slate/git_credentials.py`        | Invoke the Git credential helper in isolation.         |
+| `slate/main.py`                   | Restart SLATE with the same profile.                   |
+
+In a [PyInstaller bundle](https://pyinstaller.org/en/stable/runtime-information.html#using-sys-executable-and-sys-argv-0),
+`sys.executable` points to the application launcher.
+
+Passing Python's `-m` or `-c` arguments to it can reopen SLATE or fail to start a worker.
+
+A package could retain a private Python interpreter or dispatch each supported worker explicitly.
+
+A Windows shortcut that starts SLATE via WSL must select the correct distribution and Linux working directory.
+
+Label any such package as requiring WSL 2 and WSLg.
+
+
+### Migration checklist
+
+- [ ] Start from Ubuntu and PowerShell via `wsl`, recording the distribution and launch directory.
+- [ ] Verify GTK clipboard behavior, Ctrl+C, terminal creation, rename, reconnection and removal.
+- [ ] Check regular and incognito pages, Markdown and HTML rendering.
+- [ ] Compare Git and Mercurial refreshes under `~/projects` and `/mnt/c`, including manual **Scan**.
+- [ ] Test safe saves, link rejection and explicit opening in Linux and Windows applications.
+- [ ] Compare closing the GUI, suspending Windows and restarting WSL using disposable sessions.
+- [ ] For a native prototype, validate instance isolation and all worker entry points independently of WSL.
+
+
+### How to contribute
+
+[Report a Windows result](https://github.com/badpenguin/slate/issues) with the SLATE commit, Windows build and execution route.
+
+For WSL include the distribution, WSL version and whether the project lives on a Linux filesystem or a Windows mount.
+
+For a native prototype include the Python architecture, GTK runtime and terminal backend.
+
+Give reproduction steps, expected and actual behavior, and the first failing check.
+
+Redact private paths, URLs and credentials from logs.
