@@ -159,7 +159,15 @@ New Project | New Terminal | Execute ▾ | Codex | Claude Code | Open URL | Inco
 
 Il progetto attivo conserva separatamente terminali, file aperti e pagine Web.
 Le dimensioni del testo di Revisions, Files ed Editor sono regolabili da
-**Settings**. Le impostazioni Terminal controllano la barra di stato tmux.
+**Settings**.
+
+In **Settings → Terminal** puoi mostrare la barra di stato tmux e scegliere **Background color**.
+
+Il colore si applica subito a tutti i terminali aperti e viene salvato per quelli futuri.
+
+**Reset** ripristina lo sfondo originale di VTE senza cambiare il testo o la palette ANSI.
+
+Quando il focus è nella barra laterale dei progetti, premi `Ctrl+W` per chiudere il file o la pagina Web selezionata.
 
 **Settings → Editor** permette di scegliere un font monospaziato installato
 e la sua dimensione, oltre al tema sintattico, al colore del testo normale e
@@ -302,8 +310,15 @@ Dal menu contestuale della radice del repository sono disponibili:
 - **New branch**;
 - **Switch branch**;
 - **Merge branch**;
+- **Merge heads…** (Mercurial);
 - **Assign tag**;
 - apertura in Meld e, per Mercurial, in TortoiseHg.
+
+Se **Update** segnala più head sullo stesso branch Mercurial, puoi aprire **Merge heads…** e scegliere la head da unire.
+
+Prima del merge assicurati che la copia di lavoro sia pulita e che non ci siano altri merge in corso.
+
+Dopo il merge verifica il risultato e crea il commit manualmente.
 
 SLATE usa soltanto remote e upstream già configurati. Non configura
 automaticamente destinazioni, non esegue force push o rebase e non crea commit
@@ -377,6 +392,10 @@ I pulsanti con icona e testo compaiono in questo ordine:
 | **Side by side**   | Versione repository a sinistra, file corrente modificabile a destra.  |
 | **Editor**         | Sorgente corrente con evidenziazione sintattica e numeri di riga.     |
 | **Renderer**       | Rendering Markdown o HTML; disponibile soltanto per questi formati.   |
+
+Nelle viste diff, **Ignore whitespace** è attivo per impostazione predefinita.
+
+Disattivalo per vedere anche le differenze di spaziatura e rientro senza modificare il testo del file.
 
 L'evidenziazione sintattica è disponibile in **Unified** e in entrambe le
 colonne di **Side by side**. Le due versioni vengono analizzate separatamente,
@@ -492,6 +511,15 @@ Valutare questa impostazione consapevolmente perché riguarda l'intera sessione
 utente, non soltanto SLATE.
 
 ## Diagnostica
+
+Usa `slate -h` o `slate --help` per vedere le opzioni disponibili senza avviare la finestra.
+
+Se SLATE si chiude aprendo un Markdown, un HTML o il browser e la console segnala `EGL_NOT_INITIALIZED`,
+riavvia SLATE con `slate --disable-gpu`.
+
+L’opzione disattiva il rendering DMA-BUF e il compositing accelerato di WebKit per questo avvio.
+
+Per vedere anche i messaggi in console dalla cartella dei sorgenti, usa `./run-slate --debug --disable-gpu`.
 
 Per mantenere SLATE collegato al terminale e visualizzare errori e traceback:
 
