@@ -156,7 +156,14 @@ New Project | New Terminal | Execute ▾ | Codex | Claude Code | Open URL | Inco
 
 The active project keeps its terminals, open files, and web pages separate.
 The text sizes for Revisions, Files, and Editor can be adjusted in **Settings**.
-The Terminal settings control the tmux status bar.
+
+In **Settings → Terminal**, you can show the tmux status bar and choose a **Background color**.
+
+The color applies immediately to all open terminals and is saved for future terminals.
+
+**Reset** restores the original VTE background without changing the text color or ANSI palette.
+
+With the project sidebar focused, press `Ctrl+W` to close the selected file or web page.
 
 **Settings → Editor** lets you choose an installed monospaced font and its
 size, alongside syntax themes, a plain-text color, and backgrounds for added
@@ -297,8 +304,15 @@ The repository root context menu provides:
 - **New branch**;
 - **Switch branch**;
 - **Merge branch**;
+- **Merge heads…** (Mercurial);
 - **Assign tag**;
 - opening in Meld and, for Mercurial, in TortoiseHg.
+
+If **Update** reports multiple heads on the same Mercurial branch, open **Merge heads…** and select the head to merge.
+
+Start with a clean working copy and no pending merge.
+
+Review the result and commit the merge manually.
 
 SLATE only uses remotes and upstreams that are already configured. It does not
 configure destinations automatically, perform force pushes or rebases, or
@@ -370,6 +384,10 @@ The icon-and-text buttons appear in this order:
 | **Side by side**   | Repository version on the left, editable current file on the right.  |
 | **Editor**         | Current source with syntax highlighting and line numbers.            |
 | **Renderer**       | Rendered Markdown or HTML; available only for those file types.      |
+
+Diff views enable **Ignore whitespace** by default.
+
+Turn it off to see spacing and indentation changes without editing the file.
 
 Syntax highlighting is available in **Unified** and both **Side by side**
 columns. Each version is parsed separately so removed comments or strings do
@@ -485,6 +503,14 @@ Consider this setting carefully because it affects the entire user session,
 not only SLATE.
 
 ## Diagnostics
+
+Run `slate -h` or `slate --help` to list startup options without opening a window.
+
+If SLATE exits with `EGL_NOT_INITIALIZED` when opening Markdown, HTML or the browser, restart it with `slate --disable-gpu`.
+
+This disables WebKit DMA-BUF rendering and accelerated compositing for that run.
+
+From a source checkout, use `./run-slate --debug --disable-gpu` to keep diagnostics visible in the terminal.
 
 To keep SLATE attached to the terminal and display errors and tracebacks:
 
